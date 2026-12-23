@@ -8,6 +8,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 class ServerLibraryTest {
     private data class Request(val method: String, val args: Map<String, List<String>>)

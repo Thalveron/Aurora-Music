@@ -1,4 +1,4 @@
-package aurora.together
+package aurora.features.together
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.net.Socket
+import aurora.features.library.*
 
 @Serializable
 data class TogetherWire(

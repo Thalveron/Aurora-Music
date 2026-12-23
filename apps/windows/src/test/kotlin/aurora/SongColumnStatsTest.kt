@@ -6,6 +6,8 @@ import org.junit.rules.TemporaryFolder
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.playback.*
 
 class SongColumnStatsTest {
     @get:Rule val temp = TemporaryFolder()

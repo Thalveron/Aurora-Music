@@ -2,16 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>Lyrics sources, playback-page style, desktop overlay style and their previews.</summary>
 public sealed partial class MainWindow
@@ -143,7 +143,7 @@ public sealed partial class MainWindow
         _lyricsPageRows.Children.Clear();
         var s = _playbackSettings;
         if (s is null) return;
-        var styleCombo = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 160 });
+        var styleCombo = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 160 });
         foreach (var (label, value) in new[]
                  {
                      (T("默认样式", "Default style"), "DEFAULT"),
@@ -184,7 +184,7 @@ public sealed partial class MainWindow
             "lyricWaveAnimation",
             T("唱到当前句时启用弹性放大、柔和波浪浮动与级联滚动",
                 "Enable elastic zoom, gentle wave float, and cascading scroll on the active line")));
-        var align = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 160 });
+        var align = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 160 });
         foreach (var (label, value) in new[] { (T("靠左", "Left"), "LEFT"), (T("居中", "Center"), "CENTER"), (T("靠右", "Right"), "RIGHT") })
         {
             align.Items.Add(new ComboBoxItem { Content = label, Tag = value });
@@ -465,7 +465,7 @@ public sealed partial class MainWindow
         if (s is null) return;
         AddSettingsRow(_lyricsDesktopRows, LyricToggleRow(T("显示桌面歌词", "Show desktop lyrics"), "\uE7F4", s.Overlay, "overlay"));
         AddSettingsRow(_lyricsDesktopRows, LyricToggleRow(T("锁定桌面歌词位置", "Lock desktop lyric position"), "\uE72E", s.OverlayLocked, "overlayLocked"));
-        var font = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 160 });
+        var font = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 160 });
         foreach (var size in new[] { 24, 30, 36, 42 })
         {
             font.Items.Add(new ComboBoxItem { Content = size + " px", Tag = size.ToString() });
@@ -485,7 +485,7 @@ public sealed partial class MainWindow
             }
         };
         AddSettingsRow(_lyricsDesktopRows, new SettingsRow { Icon = "\uE8D2", Title = T("桌面歌词字号", "Desktop lyric size"), RowContent = font });
-        var lines = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 220 });
+        var lines = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Style = (Style)Application.Current.Resources["SettingsComboStyle"], Width = 220 });
         lines.Items.Add(new ComboBoxItem { Content = T("单行", "One line"), Tag = "ONE_LINE" });
         lines.Items.Add(new ComboBoxItem { Content = T("双行居中", "Two lines"), Tag = "TWO_LINES" });
         lines.Items.Add(new ComboBoxItem { Content = T("上下两行错落（左上右下）", "Two lines staggered (top-left / bottom-right)"), Tag = "TWO_LINES_STAGGERED" });
@@ -703,7 +703,7 @@ public sealed partial class MainWindow
         if (_backend is null || _playbackSettings is null) return;
         var name = new TextBox { Text = source?.Name ?? "", PlaceholderText = T("来源名称（如：自建 LRCLIB）", "Source name") };
         var url = new TextBox { Text = source?.Url ?? "", PlaceholderText = "https://lyrics.example.com" };
-        var type = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Width = 240 });
+        var type = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 240 });
         foreach (var (label, value) in new[]
                  {
                      (T("网易云音乐（/api/search + /api/song/lyric）", "NetEase Cloud Music"), "NETEASE"),

@@ -1,7 +1,10 @@
-package aurora
+package aurora.features.settings
 
 import java.nio.file.Files
 import java.nio.file.StandardOpenOption
+import aurora.core.i18n.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * The single source of truth for first-run and restored defaults.

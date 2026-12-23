@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml.Controls;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Placeholders for the retired card-based settings controls. The live settings pages are built

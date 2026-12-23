@@ -1,8 +1,11 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
+using AuroraWinUI.Features.Tray;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Keeps the JVM backend inside a Windows job object configured with

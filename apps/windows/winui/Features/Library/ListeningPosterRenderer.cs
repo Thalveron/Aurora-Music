@@ -5,9 +5,9 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
-using Aurora.WinUI.Registry;
+using AuroraWinUI.Core;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Renders a 1080x1920 (9:16) high-resolution PNG listening report poster completely locally

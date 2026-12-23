@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.app
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -21,6 +21,11 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 internal enum class UpdatePlatform { WINDOWS, MACOS, ANDROID, ANDROID_TV }
 

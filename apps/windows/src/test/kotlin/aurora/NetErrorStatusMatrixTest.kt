@@ -3,6 +3,11 @@ package aurora
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * P-08: a failed connection must always produce text a user can act on, and the HTTP status

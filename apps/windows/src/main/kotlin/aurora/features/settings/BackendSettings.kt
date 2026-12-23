@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.settings
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,6 +36,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import aurora.core.app.*
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObject): Boolean {
     when (cmd) {

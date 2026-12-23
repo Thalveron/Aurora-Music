@@ -7,6 +7,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 /** Opt-in zero-sample libmpv exclusive test on the real Realtek endpoint. */
 class MpvExclusiveTest {

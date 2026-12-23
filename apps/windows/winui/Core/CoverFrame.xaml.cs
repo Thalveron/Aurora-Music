@@ -3,8 +3,9 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.UI;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// The one rounded album-art surface used by the hero, the player bar and every future cover

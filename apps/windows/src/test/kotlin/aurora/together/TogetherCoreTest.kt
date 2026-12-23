@@ -6,6 +6,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.together.*
 
 class TogetherCoreTest {
     private fun device(name: String, id: String = name, platform: TogetherPlatform = TogetherPlatform.WINDOWS) =

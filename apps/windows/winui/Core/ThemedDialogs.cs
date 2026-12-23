@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -12,8 +10,10 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using Windows.UI;
+using Aurora.WinUI;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Theme-aware rounded dialogs for playlist creation, renaming, and destructive confirmation
@@ -352,7 +352,7 @@ public static class ThemedDialogs
         IReadOnlyList<AccountInfo> accounts)
     {
         var dark = IsAppDark;
-        var targetBox = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox
+        var targetBox = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             CornerRadius = new CornerRadius(8),

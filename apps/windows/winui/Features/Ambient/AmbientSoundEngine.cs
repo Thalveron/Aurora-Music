@@ -2,8 +2,12 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
+using AuroraWinUI.Features.Tray;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Ambient;
 
 /// <summary>
 /// 10-track stereo ambient mixer that plays local real-recorded audio files (.flac / .wav / .ogg / .mp3)

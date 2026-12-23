@@ -1,8 +1,9 @@
 <UserControl
-    x:Class="Aurora.WinUI.Views.NowPlayingView"
+    x:Class="AuroraWinUI.Features.NowPlaying.NowPlayingView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:nowplaying="using:AuroraWinUI.Features.NowPlaying"
+    xmlns:core="using:AuroraWinUI.Core">
     <Grid x:Name="Stage" Background="Transparent" RequestedTheme="Dark" UseLayoutRounding="True" SizeChanged="Stage_SizeChanged"
           PointerEntered="Stage_PointerEntered"
           PointerExited="Stage_PointerExited">
@@ -108,7 +109,7 @@
                             Background="#24000000" IsHitTestVisible="False" />
                     <Border x:Name="CoverShadowInner" CornerRadius="20" Margin="0,6,0,-6"
                             Background="#1C000000" IsHitTestVisible="False" />
-                    <controls:CoverFrame x:Name="Cover" Width="340" Height="340" HorizontalAlignment="Center"
+                    <core:CoverFrame x:Name="Cover" Width="340" Height="340" HorizontalAlignment="Center"
                                          VerticalAlignment="Center" CoverCornerRadius="18" PlaceholderSize="72"
                                          GlassPlaceholder="True" />
                 </Grid>
@@ -139,7 +140,7 @@
                                       ViewChanged="LyricsScroll_ViewChanged">
                             <StackPanel x:Name="LyricsList" HorizontalAlignment="Stretch" Spacing="16" Padding="4,14,8,96" />
                         </ScrollViewer>
-                        <controls:LuminousLyricsView x:Name="LuminousLyrics" Visibility="Collapsed" />
+                        <nowplaying:LuminousLyricsView x:Name="LuminousLyrics" Visibility="Collapsed" />
                         <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Left"
                                     Margin="4,0,0,0" Spacing="8" IsHitTestVisible="False" Visibility="Collapsed">
                             <TextBlock x:Name="EmptyText" FontSize="16" Foreground="#7AFFFFFF"

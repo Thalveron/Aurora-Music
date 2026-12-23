@@ -1,4 +1,7 @@
-package aurora
+package aurora.features.servers
+
+import aurora.core.i18n.*
+import aurora.features.library.*
 
 /** Lightweight snapshot of a server library's scan / change state. */
 data class ServerScanSnapshot(

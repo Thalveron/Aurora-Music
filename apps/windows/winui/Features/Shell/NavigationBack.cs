@@ -6,8 +6,9 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Features.Library;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 public sealed partial class MainWindow
 {
@@ -24,8 +25,8 @@ public sealed partial class MainWindow
     private long _lastBackInputTick;
     private long _lastForwardInputTick;
     private bool _restoringHistory;
-    private readonly Dictionary<string, Views.CollectionView> _collectionCache = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Views.AlbumView> _albumCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AuroraWinUI.Features.Library.CollectionView> _collectionCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, AuroraWinUI.Features.Library.AlbumView> _albumCache = new(StringComparer.Ordinal);
 
     private void InstallBackButtonInput()
     {

@@ -1,6 +1,5 @@
 using System;
 using System.Globalization;
-using Aurora.WinUI.Registry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
@@ -8,7 +7,7 @@ using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using XamlPath = Microsoft.UI.Xaml.Shapes.Path;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Single source of truth for building and theming navigation icons across the sidebar

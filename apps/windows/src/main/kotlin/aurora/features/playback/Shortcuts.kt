@@ -1,4 +1,9 @@
-package aurora
+package aurora.features.playback
+
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
 
 /**
  * One user-visible global shortcut. The persisted value is a canonical string such as

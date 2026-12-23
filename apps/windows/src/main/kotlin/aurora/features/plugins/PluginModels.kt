@@ -1,4 +1,4 @@
-package aurora.plugins
+package aurora.features.plugins
 
 import kotlinx.serialization.Serializable
 

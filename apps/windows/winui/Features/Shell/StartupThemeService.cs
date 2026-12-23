@@ -7,8 +7,10 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using Windows.UI.ViewManagement;
+using Aurora.WinUI;
+using AuroraWinUI.Core;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Synchronously reads the persisted appearance & shell preferences from session.json before

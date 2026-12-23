@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.servers
 
 import java.net.URI
 import java.net.URLEncoder
@@ -6,6 +6,7 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import aurora.core.network.*
 
 /**
  * Plex PIN (OAuth) sign-in: the app shows a short code, the user approves it at

@@ -1,6 +1,10 @@
-package aurora
+package aurora.core.i18n
 
 import kotlinx.serialization.json.Json
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Locale resources. English is the canonical key, so a key can never drift from its source

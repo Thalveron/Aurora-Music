@@ -1,6 +1,9 @@
-package aurora
+package aurora.core.i18n
 
 import kotlinx.serialization.Serializable
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 @Serializable
 enum class SidebarIconStyle {

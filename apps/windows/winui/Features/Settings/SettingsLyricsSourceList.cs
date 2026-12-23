@@ -1,12 +1,12 @@
 using System;
 using System.Linq;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 public sealed partial class MainWindow
 {

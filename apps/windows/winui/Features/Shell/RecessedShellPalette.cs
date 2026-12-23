@@ -1,7 +1,7 @@
 using System;
 using Windows.UI;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Resolved 3-layer same-hue palette for the borderless main window shell,

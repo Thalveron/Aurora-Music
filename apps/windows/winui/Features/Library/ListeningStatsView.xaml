@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="Aurora.WinUI.Views.ListeningStatsView"
+    x:Class="AuroraWinUI.Features.Library.ListeningStatsView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:core="using:AuroraWinUI.Core">
 
     <ScrollViewer x:Name="StatsScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="22" Padding="30,24,30,44" MaxWidth="1160" HorizontalAlignment="Stretch">
@@ -37,7 +37,7 @@
                                     Style="{StaticResource SettingsTabButtonStyle}" />
                         </StackPanel>
                     </Border>
-                    <controls:RefreshButton x:Name="RefreshBtn" Click="Refresh_Click" />
+                    <core:RefreshButton x:Name="RefreshBtn" Click="Refresh_Click" />
                     <Button x:Name="StatsSettingsBtn" Click="StatsSettings_Click"
                             Style="{StaticResource IconButtonStyle}"
                             Width="36" Height="36" CornerRadius="18"

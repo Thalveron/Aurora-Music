@@ -7,6 +7,8 @@ import java.io.File
 import java.net.InetSocketAddress
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 /** libmpv HTTP streaming with ao=pcm, compared byte-for-byte with the source WAV. */
 class MpvStreamingPcmTest {

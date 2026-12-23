@@ -1,4 +1,9 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.core.app.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 private val lyricHintKeys = listOf(
     "Base lyric size; the current line is 4px larger",

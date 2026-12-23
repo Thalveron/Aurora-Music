@@ -9,6 +9,8 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 /**
  * Opt-in real-output test. Plays a very short, very quiet 440 Hz tone through libmpv

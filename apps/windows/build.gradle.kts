@@ -19,7 +19,7 @@ dependencies {
     testImplementation("org.apache.sshd:sshd-sftp:2.14.0")
     testImplementation("org.slf4j:slf4j-simple:2.0.16")
 }
-application { mainClass.set("aurora.MainKt") }
+application { mainClass.set("aurora.core.app.MainKt") }
 tasks.jar {
     archiveFileName.set("AuroraMusic.jar")
     manifest.attributes("Implementation-Version" to project.version)

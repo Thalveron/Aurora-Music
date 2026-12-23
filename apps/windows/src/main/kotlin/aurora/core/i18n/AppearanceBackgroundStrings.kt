@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val backgroundKeys = listOf(
     "Background", "Background URL", "Local background", "Upload background",

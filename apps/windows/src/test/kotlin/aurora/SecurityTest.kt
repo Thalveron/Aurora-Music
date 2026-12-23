@@ -8,6 +8,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.plugins.*
+import aurora.features.servers.*
 
 /** Security-relevant behaviour: transport policy, file name containment, credential storage. */
 class SecurityTest {
@@ -170,12 +177,12 @@ class SecurityTest {
     }
 
     @Test fun pluginDownloadRequiresHttpsOnPublicNetworksAndSmbBlocksPublicHosts() {
-        aurora.plugins.PluginSecurity.allowLoopbackForTests = false
+        aurora.features.plugins.PluginSecurity.allowLoopbackForTests = false
         assertFailsWith<SecurityException> {
-            aurora.plugins.PluginSecurity.validateDownloadUrl("http://example.com/plugin.js")
+            aurora.features.plugins.PluginSecurity.validateDownloadUrl("http://example.com/plugin.js")
         }
         assertFailsWith<SecurityException> {
-            aurora.plugins.PluginSecurity.validateUrl("https://user:pass@example.com/plugin.js")
+            aurora.features.plugins.PluginSecurity.validateUrl("https://user:pass@example.com/plugin.js")
         }
         assertTrue(SmbTransport.isAllowedLanSmbHost("localhost"))
         assertTrue(SmbTransport.isAllowedLanSmbHost("192.168.1.20"))

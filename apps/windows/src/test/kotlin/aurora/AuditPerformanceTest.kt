@@ -4,6 +4,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlin.system.measureNanoTime
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /** Focused regression benchmark for the audit's resolved-favourite hot path. */
 class AuditPerformanceTest {

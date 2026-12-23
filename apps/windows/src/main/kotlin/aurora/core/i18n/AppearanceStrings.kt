@@ -1,4 +1,8 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 private val appearanceKeys = listOf(
     "Theme", "Theme style",

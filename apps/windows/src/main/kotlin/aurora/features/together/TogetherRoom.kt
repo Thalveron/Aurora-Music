@@ -1,6 +1,10 @@
-package aurora.together
+package aurora.features.together
 
 import java.security.MessageDigest
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 internal data class TogetherMemberSession(
     val memberId: String,

@@ -1,4 +1,4 @@
-package aurora.plugins
+package aurora.features.plugins
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -6,6 +6,10 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * Adapter for the LX Music (洛雪音乐) `.js` custom audio source script protocol.

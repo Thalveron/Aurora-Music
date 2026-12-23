@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.logging
 
 import java.io.File
 import java.io.FileOutputStream
@@ -12,6 +12,12 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Lightweight async diagnostic logger for the Kotlin desktop backend.

@@ -1,8 +1,12 @@
-package aurora
+package aurora.features.library
 
 import kotlinx.serialization.Serializable
 import java.nio.file.Files
 import java.nio.file.Path
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.playback.*
 
 /**
  * Upload channel settings are kept per account, never per protocol: two accounts on the same

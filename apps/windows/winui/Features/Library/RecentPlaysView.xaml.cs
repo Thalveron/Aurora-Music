@@ -4,14 +4,13 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Recent playback history page aggregating local, server, radio, and plugin tracks

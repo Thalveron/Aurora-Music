@@ -2,16 +2,16 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Storage.Pickers;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Settings -> Plugin management page: import local .js files, import remote .js or
@@ -996,7 +996,7 @@ public sealed partial class MainWindow
                 raw.Contains("timed out", StringComparison.OrdinalIgnoreCase) ||
                 raw.Contains("HttpTimeoutException", StringComparison.OrdinalIgnoreCase);
             var friendly = isTimeout
-                ? Aurora.WinUI.Registry.LocalizationService.Get("Plugin request timed out")
+                ? AuroraWinUI.Core.LocalizationService.Get("Plugin request timed out")
                 : raw;
             AppLogger.Diag("SettingsPlugins.ShowPluginError", $"Showing plugin error for '{plugin.Name}': {raw}");
 
@@ -1013,7 +1013,7 @@ public sealed partial class MainWindow
             {
                 stack.Children.Add(new Expander
                 {
-                    Header = Aurora.WinUI.Registry.LocalizationService.Get("Technical details"),
+                    Header = AuroraWinUI.Core.LocalizationService.Get("Technical details"),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                     Content = new TextBlock

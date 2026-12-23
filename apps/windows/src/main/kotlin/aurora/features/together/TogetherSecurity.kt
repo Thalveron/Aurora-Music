@@ -1,4 +1,4 @@
-package aurora.together
+package aurora.features.together
 
 import java.security.KeyFactory
 import java.security.KeyPair
@@ -14,6 +14,8 @@ import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import aurora.core.network.*
+import aurora.features.library.*
 
 internal object TogetherCrypto {
     private const val KEY_INFO = "aurora-together-key-v1"

@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.servers
 
 import kotlinx.serialization.json.*
 import org.jaudiotagger.audio.AudioFileIO
@@ -16,6 +16,12 @@ import java.security.SecureRandom
 import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 private fun JsonObject.text(key: String) = decodeLiteralUnicodeEscapes((get(key) as? JsonPrimitive)?.contentOrNull.orEmpty())
 private fun JsonObject.items(key: String) = (get(key) as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }

@@ -1,4 +1,9 @@
-package aurora
+package aurora.core.audio
+
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /** Bounded retry policy for transient server-stream failures; no automatic retry for local or permanent HTTP errors. */
 internal object AutoRetryPolicy {

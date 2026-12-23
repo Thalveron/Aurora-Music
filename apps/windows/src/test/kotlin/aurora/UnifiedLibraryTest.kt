@@ -6,6 +6,9 @@ import org.junit.rules.TemporaryFolder
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /** Unified library: local and server copies of one song are linked, de-duplicated and resolved. */
 class UnifiedLibraryTest {

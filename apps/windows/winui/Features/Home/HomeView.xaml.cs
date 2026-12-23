@@ -4,14 +4,14 @@ using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.Home;
 
 /// <summary>
 /// Home with the four original sections and real data: Discover, Recently added,

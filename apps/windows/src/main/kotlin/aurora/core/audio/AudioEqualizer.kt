@@ -1,7 +1,8 @@
-package aurora
+package aurora.core.audio
 
 import java.util.Locale
 import kotlin.math.abs
+import aurora.core.i18n.*
 
 /**
  * Pure 10-band equalizer preset definitions, normalization, anti-clipping headroom calculation,

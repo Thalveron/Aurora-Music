@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.library
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -12,6 +12,9 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.util.HexFormat
 import kotlin.io.path.isRegularFile
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
 
 /**
  * Remote podcast/radio artwork. Metadata comes from third-party feeds, so this keeps a

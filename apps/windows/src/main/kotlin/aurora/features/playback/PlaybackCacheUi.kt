@@ -1,4 +1,6 @@
-package aurora
+package aurora.features.playback
+
+import aurora.features.library.*
 
 private val cacheUiKeys = listOf(
     "24 hours", "7 days", "30 days", "Choose cache folder", "Choose",

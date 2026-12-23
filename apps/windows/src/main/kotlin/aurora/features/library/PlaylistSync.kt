@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.library
 
 /** What a sync pass should do for one playlist of one account. */
 internal enum class SyncAction { PULL, PUSH, CONFLICT, SKIP }

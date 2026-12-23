@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="Aurora.WinUI.Views.AmbientView"
+    x:Class="AuroraWinUI.Features.Ambient.AmbientView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:shell="using:AuroraWinUI.Features.Shell">
 
     <UserControl.Resources>
         <!-- Mutable theme-synchronized brushes updated live in ApplyControlChromeTheme() -->
@@ -116,7 +116,7 @@
 
     <ScrollViewer x:Name="AmbientScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <StackPanel Spacing="18" Padding="30,22,30,30" MaxWidth="1280" HorizontalAlignment="Stretch">
-            <controls:PageHeader x:Name="Header" />
+            <shell:PageHeader x:Name="Header" />
 
             <!-- Inline degraded-audio status banner (hidden unless audio device is unavailable) -->
             <Border x:Name="AudioErrorBanner" Visibility="Collapsed" CornerRadius="12" Padding="14,10"

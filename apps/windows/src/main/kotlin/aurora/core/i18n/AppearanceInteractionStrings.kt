@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val interactionColorKeys = listOf(
     "Interaction colours", "Hover colour",

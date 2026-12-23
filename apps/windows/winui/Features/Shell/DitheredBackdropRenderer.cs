@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Renders a banding-free ambient backdrop in float32 using a gentle vertical base gradient

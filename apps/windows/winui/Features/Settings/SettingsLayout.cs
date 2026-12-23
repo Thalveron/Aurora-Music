@@ -3,9 +3,9 @@ using System.Collections.Generic;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Aurora.WinUI.Controls;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Settings categories share a single glass surface and responsive row layout.

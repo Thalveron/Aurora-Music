@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.playback
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
@@ -13,6 +13,14 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.withLock
+import aurora.core.app.*
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
+import aurora.features.settings.*
 
 /** Application state shared by every screen; persists through [SessionFile]. */
 internal class Desk(val file: SessionFile) {

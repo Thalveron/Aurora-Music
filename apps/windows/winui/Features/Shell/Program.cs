@@ -9,8 +9,12 @@ using System.Text;
 using System.Threading;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Aurora.WinUI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Tray;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Earliest process entry point enforcing strict single-instance execution before any WinUI
@@ -299,7 +303,7 @@ public static class Program
             catch (Exception ex)
             {
                 if (ct.IsCancellationRequested) break;
-                Services.AppLogger.Diag("Program.PipeServer", $"Pipe loop transient error: {ex.Message}");
+                AuroraWinUI.Core.AppLogger.Diag("Program.PipeServer", $"Pipe loop transient error: {ex.Message}");
                 ct.WaitHandle.WaitOne(200);
             }
         }

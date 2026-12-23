@@ -2,8 +2,6 @@ using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -17,8 +15,11 @@ using Windows.Graphics;
 using Windows.System;
 using Windows.UI;
 using WinRT.Interop;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Tray;
 
 /// <summary>
 /// QQ Music-style modern WinUI 3 mini tray control panel.

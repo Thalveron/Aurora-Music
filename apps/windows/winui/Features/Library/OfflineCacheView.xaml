@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="Aurora.WinUI.Views.OfflineCacheView"
+    x:Class="AuroraWinUI.Features.Library.OfflineCacheView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:core="using:AuroraWinUI.Core"
+    xmlns:shell="using:AuroraWinUI.Features.Shell">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -13,7 +14,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <controls:PageHeader x:Name="Header" Grid.Row="0" Margin="30,24,30,12" />
+        <shell:PageHeader x:Name="Header" Grid.Row="0" Margin="30,24,30,12" />
 
         <!-- Top Summary KPI Cards + Clean Uncrowded Toolbar -->
         <StackPanel Grid.Row="1" Margin="30,0,30,14" Spacing="14">
@@ -121,7 +122,7 @@
 
                 <StackPanel x:Name="ActionHost" Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="8"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <controls:RefreshButton x:Name="RefreshBtn" Click="Refresh_Click" />
+                    <core:RefreshButton x:Name="RefreshBtn" Click="Refresh_Click" />
                     <Button x:Name="ClearMenuBtn" Click="ClearMenu_Click"
                             Style="{StaticResource SettingsActionButtonStyle}"
                             Height="34" CornerRadius="17" Padding="13,0">

@@ -1,9 +1,13 @@
-package aurora.plugins
+package aurora.features.plugins
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 data class SubscriptionPluginEntry(
     val name: String,

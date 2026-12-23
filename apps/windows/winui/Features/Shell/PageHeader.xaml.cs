@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>Shared page title/subtitle row. Pages must use this instead of a local header.</summary>
 public sealed partial class PageHeader : UserControl

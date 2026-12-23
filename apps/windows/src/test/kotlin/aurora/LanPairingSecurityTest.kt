@@ -10,6 +10,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /**
  * Negative and security-relevant paths of LAN account pairing: attempt lockout, SAS agreement,

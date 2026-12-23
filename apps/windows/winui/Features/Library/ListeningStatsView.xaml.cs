@@ -5,9 +5,6 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -20,8 +17,10 @@ using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Storage.Streams;
 using Windows.UI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Listening statistics page with segmented period switch (This week / This month / All time),

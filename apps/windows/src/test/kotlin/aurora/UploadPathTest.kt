@@ -2,6 +2,7 @@ package aurora
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import aurora.features.library.*
 
 /** Channel-root resolution regression: "/" must not escape to the share root. */
 class UploadPathTest {

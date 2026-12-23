@@ -9,6 +9,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.settings.*
 
 class FactoryDefaultsTest {
     @get:Rule val temp = TemporaryFolder()

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="Aurora.WinUI.Views.CollectionView"
+    x:Class="AuroraWinUI.Features.Library.CollectionView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:library="using:AuroraWinUI.Features.Library"
+    xmlns:core="using:AuroraWinUI.Core"
+    xmlns:shell="using:AuroraWinUI.Features.Shell">
     <UserControl.Resources>
         <Style x:Key="ArtworkItemStyle" TargetType="GridViewItem">
             <Setter Property="Margin" Value="0,0,0,14" />
@@ -32,8 +34,8 @@
                         VerticalAlignment="Center" ToolTipService.ToolTip="返回">
                     <FontIcon Glyph="&#xE72B;" FontSize="13" />
                 </Button>
-                <controls:PageHeader x:Name="Header">
-                    <controls:PageHeader.SubtitleTrailing>
+                <shell:PageHeader x:Name="Header">
+                    <shell:PageHeader.SubtitleTrailing>
                         <Border x:Name="QualityFilterChip" Visibility="Collapsed"
                                 CornerRadius="10" Padding="8,2,4,2"
                                 Background="{StaticResource HoverBrush}"
@@ -52,8 +54,8 @@
                                 </Button>
                             </StackPanel>
                         </Border>
-                    </controls:PageHeader.SubtitleTrailing>
-                </controls:PageHeader>
+                    </shell:PageHeader.SubtitleTrailing>
+                </shell:PageHeader>
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="8">
                 <Button x:Name="MultiSelectButton" Click="MultiSelect_Click" CornerRadius="8" Padding="10,5"
@@ -86,7 +88,7 @@
                          TextChanged="FilterBox_TextChanged" CornerRadius="8" />
                 <Button x:Name="ScanButton" Content="扫描文件夹" Click="Scan_Click" CornerRadius="8"
                         Visibility="Collapsed" />
-                <controls:RefreshButton x:Name="RefreshButton" Click="Refresh_Click"
+                <core:RefreshButton x:Name="RefreshButton" Click="Refresh_Click"
                                         Visibility="Collapsed" />
                 <Button x:Name="PlaylistMoreButton" Click="PlaylistMore_Click" Visibility="Collapsed"
                         Width="34" Height="32" Padding="0" CornerRadius="8"
@@ -240,7 +242,7 @@
                         </ListView.ItemsPanel>
                         <ListView.ItemTemplate>
                             <DataTemplate>
-                                <controls:SongRow TableMode="True" HorizontalAlignment="Stretch" />
+                                <library:SongRow TableMode="True" HorizontalAlignment="Stretch" />
                             </DataTemplate>
                         </ListView.ItemTemplate>
                         <ListView.ItemContainerStyle>
@@ -263,7 +265,7 @@
                         </ListView.Footer>
                     </ListView>
                 </Grid>
-                <controls:LocatePlayingButton x:Name="LocateCurrentButton"
+                <library:LocatePlayingButton x:Name="LocateCurrentButton"
                                               HorizontalAlignment="Right"
                                               VerticalAlignment="Bottom"
                                               Margin="0,0,26,18"

@@ -12,6 +12,12 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 class StreamScrobbleTest {
     private fun params(uri: URI): Map<String, String> =

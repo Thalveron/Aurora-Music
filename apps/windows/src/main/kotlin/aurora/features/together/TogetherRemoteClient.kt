@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.together
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +36,13 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.plugins.*
+import aurora.features.servers.*
 
 /**
  * Client for Aurora Music's standalone `together-server` (Go HTTP + WebSocket room signaling
@@ -1008,7 +1015,7 @@ internal class TogetherRemoteClient(
             "public_radio" -> {
                 val rawStreamUrl = curTrackObj["publicStreamUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val safeStreamUrl = if (rawStreamUrl.isBlank()) null
-                else runCatching { aurora.plugins.PluginSecurity.validateUrl(rawStreamUrl).toASCIIString() }.getOrNull()
+                else runCatching { aurora.features.plugins.PluginSecurity.validateUrl(rawStreamUrl).toASCIIString() }.getOrNull()
                 if (safeStreamUrl.isNullOrBlank()) null
                 else Track(
                     id = "together:radio:$trackId:$trackGen",

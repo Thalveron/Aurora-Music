@@ -10,6 +10,8 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
+import aurora.core.audio.*
+import aurora.features.library.*
 
 class MpvEngineFreezeTest {
 

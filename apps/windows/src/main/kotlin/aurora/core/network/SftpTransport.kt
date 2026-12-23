@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.network
 
 import com.jcraft.jsch.ChannelSftp
 import com.jcraft.jsch.JSch
@@ -8,6 +8,9 @@ import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
+import aurora.core.i18n.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /**
  * SFTP file transport (password auth). Uses a real SSH/SFTP session for probing, listing and

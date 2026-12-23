@@ -6,10 +6,17 @@ import java.io.DataOutputStream
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.InetAddress
-import aurora.together.*
+import aurora.features.together.*
 import kotlinx.coroutines.*
 import kotlinx.serialization.encodeToString
 import kotlin.test.*
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
+import aurora.features.settings.*
 
 class Release444Test {
     @Test fun publicAndPrivateRoutes() {

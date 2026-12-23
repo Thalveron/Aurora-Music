@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
-using Aurora.WinUI.Registry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Single source of truth for the 8-column song table geometry and toggleable column state.

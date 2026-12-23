@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Home;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Shared album-card normalization, deduplication, and track-count helpers used by

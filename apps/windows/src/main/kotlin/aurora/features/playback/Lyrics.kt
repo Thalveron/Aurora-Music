@@ -1,7 +1,11 @@
-package aurora
+package aurora.features.playback
 
 import java.nio.charset.Charset
 import kotlin.math.pow
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
 
 data class Word(val at: Long, val text: String)
 data class Cue(val at: Long, val text: String, val words: List<Word> = emptyList())

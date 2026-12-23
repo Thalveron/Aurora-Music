@@ -1,4 +1,6 @@
-package aurora.together
+package aurora.features.together
+
+import aurora.core.network.PeerRateLimiter
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -19,6 +21,8 @@ import java.net.http.HttpResponse
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import aurora.core.network.*
+import aurora.features.library.*
 
 internal data class TogetherMediaInfo(val host: String, val port: Int, val token: String)
 
@@ -136,7 +140,7 @@ internal class TogetherMediaServer(
     }
 
     private val peerSlots = java.util.concurrent.Semaphore(32)
-    private val rateLimiter = aurora.PeerRateLimiter(maxPerWindow = 40, windowMs = 60_000L)
+    private val rateLimiter = aurora.core.network.PeerRateLimiter(maxPerWindow = 40, windowMs = 60_000L)
 
     private fun acceptLoop() {
         while (active.get()) {

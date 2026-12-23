@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.library
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
@@ -14,6 +14,12 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.util.HexFormat
 import kotlin.math.abs
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 internal object OnlineArtwork {
     private const val DISK_BUDGET = 96L * 1024 * 1024

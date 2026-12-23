@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -14,8 +12,10 @@ using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.System;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Server-manager layout: account rows, one LAN authorization row and one integrated upload
@@ -407,8 +407,8 @@ public sealed partial class MainWindow
             if (openSub || extensions.Count > 0)
             {
                 var headerLabel = extensions.Count > 0
-                    ? $"{Registry.LocalizationService.Get("Supported extensions")} ({extensions.Count})"
-                    : Registry.LocalizationService.Get("Supported extensions");
+                    ? $"{AuroraWinUI.Core.LocalizationService.Get("Supported extensions")} ({extensions.Count})"
+                    : AuroraWinUI.Core.LocalizationService.Get("Supported extensions");
 
                 UIElement extContent;
                 if (isLoading)
@@ -471,7 +471,7 @@ public sealed partial class MainWindow
                 {
                     extContent = new TextBlock
                     {
-                        Text = Registry.LocalizationService.Get("No extensions reported"),
+                        Text = AuroraWinUI.Core.LocalizationService.Get("No extensions reported"),
                         FontSize = 12,
                         Foreground = (Brush)Application.Current.Resources["MutedBrush"],
                         Padding = new Thickness(2, 2, 2, 2),
@@ -742,7 +742,7 @@ public sealed partial class MainWindow
             Style = (Style)Application.Current.Resources["SettingsRowTitleStyle"],
             VerticalAlignment = VerticalAlignment.Center,
         });
-        var target = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox
+        var target = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox
         {
             Style = (Style)Application.Current.Resources["SettingsComboStyle"],
             MinWidth = 240,

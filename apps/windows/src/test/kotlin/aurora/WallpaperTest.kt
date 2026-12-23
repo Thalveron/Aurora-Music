@@ -10,6 +10,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /** Custom wallpapers: a URL, an uploaded image, and the storage beside the session file. */
 class WallpaperTest {

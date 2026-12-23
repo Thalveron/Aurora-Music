@@ -1,6 +1,9 @@
 package aurora
 
 import kotlin.test.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 class TrackVersionsTest {
     @Test fun normalizeTitleStripsVersionSuffixesAndFullWidthChars() {

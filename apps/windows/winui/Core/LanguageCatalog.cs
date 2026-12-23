@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Aurora.WinUI.Services;
 
-namespace Aurora.WinUI.Registry;
+namespace AuroraWinUI.Core;
 
 /// <summary>All interface languages reported by the last complete client.</summary>
 public static class LanguageCatalog

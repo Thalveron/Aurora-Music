@@ -6,16 +6,15 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Offline Cache & Downloads management page.

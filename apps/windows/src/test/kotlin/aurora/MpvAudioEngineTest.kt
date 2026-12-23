@@ -5,6 +5,8 @@ import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 /** Silent libmpv smoke test through the official C API; ao=null, no device is opened. */
 class MpvAudioEngineTest {

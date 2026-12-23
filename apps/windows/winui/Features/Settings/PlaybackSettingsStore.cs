@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Settings;
 
 [Flags]
 public enum SettingsChangeKind

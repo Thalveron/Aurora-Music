@@ -3,6 +3,11 @@ package aurora
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * Source-level gate: every literal resource key used on a UI call site must exist in all
@@ -16,13 +21,16 @@ class TranslationCoverageTest {
             ?: error("Kotlin source directory not found")
 
     @Test fun everyLiteralKeyUsedInUiCodeHasAllLocales() {
-        val tr = Regex("""tr\(\s*"((?:\\.|[^"\\])*)"\s*,\s*"((?:\\.|[^"\\])*)"\s*\)""", RegexOption.DOT_MATCHES_ALL)
+        val tr = Regex("""(?<![A-Za-z])tr\(\s*"((?:\\.|[^"\\])*)"\s*,\s*"((?:\\.|[^"\\])*)"\s*\)""", RegexOption.DOT_MATCHES_ALL)
         val t = Regex("""(?<![A-Za-z])t\(\s*"((?:\\.|[^"\\])*)"\s*\)""")
-        val tf = Regex("""tf\(\s*"((?:\\.|[^"\\])*)"\s*,\s*"((?:\\.|[^"\\])*)"\s*,""", RegexOption.DOT_MATCHES_ALL)
+        val tf = Regex("""(?<![A-Za-z])tf\(\s*"((?:\\.|[^"\\])*)"\s*,\s*"((?:\\.|[^"\\])*)"\s*,""", RegexOption.DOT_MATCHES_ALL)
         val keys = linkedSetOf<String>()
         for (file in sourceDir().walkTopDown().filter { it.isFile && it.extension == "kt" }) {
             val text = file.readText()
-            if (!text.lineSequence().any { it.trim() == "package aurora" }) continue
+            if (!text.lineSequence().any {
+                val trimmed = it.trim()
+                trimmed == "package aurora" || trimmed.startsWith("package aurora.core.") || trimmed.startsWith("package aurora.features.")
+            }) continue
             tr.findAll(text).forEach { keys += it.groupValues[2] }
             t.findAll(text).forEach { keys += it.groupValues[1] }
             tf.findAll(text).forEach { keys += it.groupValues[2] }

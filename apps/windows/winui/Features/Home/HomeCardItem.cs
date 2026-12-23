@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.Home;
 
 /// <summary>
 /// Data-bound view model for a single Home grid card.

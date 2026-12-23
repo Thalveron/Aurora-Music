@@ -1,17 +1,18 @@
 package aurora
 
-import aurora.together.TogetherControlCommand
-import aurora.together.TogetherDevice
-import aurora.together.TogetherJoinResult
-import aurora.together.TogetherRoom
-import aurora.together.TogetherSettings
+import aurora.features.together.TogetherControlCommand
+import aurora.features.together.TogetherDevice
+import aurora.features.together.TogetherJoinResult
+import aurora.features.together.TogetherRoom
+import aurora.features.together.TogetherSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import aurora.features.together.*
 
 class TogetherPermissionsTest {
-    private fun roomWith(settings: TogetherSettings): Pair<TogetherRoom, aurora.together.TogetherMemberSession> {
+    private fun roomWith(settings: TogetherSettings): Pair<TogetherRoom, aurora.features.together.TogetherMemberSession> {
         val room = TogetherRoom(TogetherDevice("host", "Host"), settings.copy(requireApproval = false))
         val accepted = room.requestJoin(TogetherDevice("member", "Member")) as TogetherJoinResult.Accepted
         return room to accepted.member
@@ -44,7 +45,7 @@ class TogetherPermissionsTest {
 
     @Test fun playbackControlIsIndependentFromAddingSongs() {
         val (room, member) = roomWith(TogetherSettings(memberControl = false, memberAddSongs = true))
-        val track = aurora.together.TogetherTrack("track", "Song")
+        val track = aurora.features.together.TogetherTrack("track", "Song")
         assertTrue(room.applyCommand(member, TogetherControlCommand.AddTrack(track)))
         assertFalse(room.applyCommand(member, TogetherControlCommand.Pause))
 

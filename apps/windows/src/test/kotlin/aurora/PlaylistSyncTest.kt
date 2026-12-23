@@ -2,6 +2,7 @@ package aurora
 
 import org.junit.Test
 import kotlin.test.assertEquals
+import aurora.features.library.*
 
 /** The merge matrix that decides whether a playlist edit is pulled, pushed, skipped or conflicts. */
 class PlaylistSyncTest {

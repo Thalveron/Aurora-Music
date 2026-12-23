@@ -1,8 +1,10 @@
 using System;
 using System.Threading.Tasks;
 using UiColor = Windows.UI.Color;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Atmospheric cover-derived palette shared across Now Playing, Full-Window Playing,

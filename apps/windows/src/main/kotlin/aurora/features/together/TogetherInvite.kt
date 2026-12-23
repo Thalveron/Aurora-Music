@@ -1,4 +1,4 @@
-package aurora.together
+package aurora.features.together
 
 import kotlinx.serialization.Serializable
 import java.net.InetAddress
@@ -7,6 +7,10 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.Base64
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 internal object TogetherLan {
     fun isLanAddress(value: String): Boolean = runCatching {

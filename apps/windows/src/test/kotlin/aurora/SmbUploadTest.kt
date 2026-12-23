@@ -10,6 +10,8 @@ import java.nio.file.Path
 import java.util.UUID
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.network.*
+import aurora.features.library.*
 
 /**
  * SMB transport against the local Windows redirector (`\\localhost\Users\<user>`), i.e. a real

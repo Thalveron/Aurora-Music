@@ -1,8 +1,11 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Tray;
 
 /// <summary>
 /// Direct Win32 notification-area icon backed by Shell_NotifyIconW and a hidden top-level

@@ -1,8 +1,12 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
+using AuroraWinUI.Features.Tray;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Ambient;
 
 /// <summary>
 /// Validated local ambient audio file metadata for one of the 10 ambient slots.

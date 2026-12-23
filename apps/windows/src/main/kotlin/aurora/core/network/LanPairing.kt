@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.network
 
 import com.sun.jna.Library
 import com.sun.jna.Native
@@ -38,6 +38,11 @@ import javax.crypto.KeyAgreement
 import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Aurora LAN account pairing.

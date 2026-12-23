@@ -1,6 +1,6 @@
-package aurora.plugins
+package aurora.features.plugins
 
-import aurora.DiagLogger
+import aurora.core.logging.DiagLogger
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -12,6 +12,8 @@ import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import aurora.core.logging.*
+import aurora.features.library.*
 
 /**
  * Lightweight loopback-only HTTP proxy for plugin audio streams that require custom

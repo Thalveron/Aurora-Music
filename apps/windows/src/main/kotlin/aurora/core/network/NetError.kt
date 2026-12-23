@@ -1,10 +1,12 @@
-package aurora
+package aurora.core.network
 
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.net.http.HttpTimeoutException
 import javax.net.ssl.SSLException
+import aurora.core.i18n.*
+import aurora.core.logging.*
 
 /**
  * Turns the exception a connection attempt produced into something a user can act on.

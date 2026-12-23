@@ -5,6 +5,9 @@ import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /** Software seek control check with ao=null; no audio device or PCM output plugin. */
 class MpvSeekTest {

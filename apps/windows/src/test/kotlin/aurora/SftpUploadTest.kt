@@ -12,6 +12,8 @@ import org.junit.rules.TemporaryFolder
 import java.nio.file.Files
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.network.*
+import aurora.features.library.*
 
 /** Real SFTP transport against an embedded SSH/SFTP server (no mocked file system). */
 class SftpUploadTest {

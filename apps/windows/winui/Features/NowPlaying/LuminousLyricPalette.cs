@@ -4,8 +4,9 @@ using System.Drawing;
 using System.IO;
 using System.Threading.Tasks;
 using UiColor = Windows.UI.Color;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.NowPlaying;
 
 /// <summary>
 /// Unified dynamic color palette exclusively for the "Luminous Lyrics" (流光歌词) style.

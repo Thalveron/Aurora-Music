@@ -4,8 +4,6 @@ using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Geometry;
@@ -15,8 +13,12 @@ using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Windows.Foundation;
 using Windows.UI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
+using AuroraWinUI.Features.Shell;
+using AuroraWinUI.Features.Tray;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.NowPlaying;
 
 /// <summary>
 /// True per-pixel transparent desktop lyrics overlay powered by Win32 WS_EX_LAYERED +

@@ -5,6 +5,8 @@ import java.net.InetSocketAddress
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /** A malicious PROPFIND document must be rejected instead of resolving local entities. */
 class WebDavSecurityTest {

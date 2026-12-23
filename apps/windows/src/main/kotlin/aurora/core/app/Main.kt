@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.app
 
 import java.util.Locale
 

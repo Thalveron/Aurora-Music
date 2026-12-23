@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 internal object L {
     var language: Language = Language.CHINESE

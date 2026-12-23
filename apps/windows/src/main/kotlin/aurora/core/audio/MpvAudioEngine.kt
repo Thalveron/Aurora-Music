@@ -1,5 +1,8 @@
-package aurora
+package aurora.core.audio
 
+import aurora.core.app.ResourceMetrics
+import aurora.core.logging.DiagLogger
+import aurora.features.library.MpvConfig
 import com.sun.jna.Library
 import com.sun.jna.Memory
 import com.sun.jna.Native

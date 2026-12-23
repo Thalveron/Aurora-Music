@@ -1,6 +1,6 @@
 using Windows.UI;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>One resolved visual theme. Colors use Windows.UI.Color (ARGB).</summary>
 public sealed record ThemePalette(

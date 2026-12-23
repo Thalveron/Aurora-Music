@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.network
 
 import java.net.URI
 import java.net.InetAddress
@@ -7,6 +7,10 @@ import java.net.http.HttpResponse
 import java.nio.ByteBuffer
 import java.time.Duration
 import java.util.concurrent.Flow
+import aurora.core.i18n.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /** Shared HTTP client with redirects disabled (prevents per-call SelectorManager thread leaks and token leakage). */
 internal val sharedHttpNoRedirect: HttpClient by lazy {

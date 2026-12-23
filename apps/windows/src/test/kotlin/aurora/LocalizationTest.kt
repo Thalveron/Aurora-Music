@@ -4,6 +4,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import aurora.core.i18n.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 class LocalizationTest {
     @Test fun everyLocaleHasEveryMigratedString() {

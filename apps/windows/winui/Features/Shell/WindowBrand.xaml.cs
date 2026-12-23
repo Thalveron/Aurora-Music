@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Window-shell brand mark. This is the only allowed brand placement in the window chrome;

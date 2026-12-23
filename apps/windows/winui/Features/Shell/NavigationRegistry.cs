@@ -1,7 +1,8 @@
 using System.Collections.Generic;
 using System.Linq;
+using AuroraWinUI.Core;
 
-namespace Aurora.WinUI.Registry;
+namespace AuroraWinUI.Features.Shell;
 
 public sealed record RouteDefinition(
     string Key,

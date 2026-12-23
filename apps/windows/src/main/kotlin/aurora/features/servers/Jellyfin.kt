@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.servers
 
 import java.net.URI
 import java.net.URLEncoder
@@ -11,6 +11,10 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * Jellyfin / Emby client. They share the same REST contract, so one adapter covers both.

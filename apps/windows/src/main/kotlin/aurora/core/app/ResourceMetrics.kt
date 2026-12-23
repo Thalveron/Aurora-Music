@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.app
 
 import com.sun.jna.Library
 import com.sun.jna.Memory

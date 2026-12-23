@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.audio
 
 /** Bounded adaptive buffer target: grow after underruns, shrink when stable. */
 internal object AdaptiveBufferPolicy {

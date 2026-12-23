@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val playerLyricKeys = listOf(
     "Player lyrics", "Lyric font size", "Lyric line spacing", "Player lyric colours",

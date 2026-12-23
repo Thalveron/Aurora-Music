@@ -5,6 +5,7 @@ import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import aurora.core.audio.*
 
 /**
  * T-05: the adaptive buffer must stay inside its 2–16 MiB window over an arbitrarily long run.

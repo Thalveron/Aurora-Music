@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val backgroundHintKeys = listOf(
     "Direct http(s) image or video links; mp4/webm/mov and similar are detected automatically",

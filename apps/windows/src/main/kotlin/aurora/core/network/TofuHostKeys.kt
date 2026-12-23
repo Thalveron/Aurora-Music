@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.network
 
 import com.jcraft.jsch.HostKey
 import com.jcraft.jsch.HostKeyRepository
@@ -7,6 +7,8 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import aurora.core.i18n.*
+import aurora.features.library.*
 
 /**
  * New SFTP keys require an explicitly verified SHA-256 pin. Existing pins cannot be replaced by a probe.

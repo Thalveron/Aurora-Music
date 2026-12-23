@@ -27,6 +27,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * End-to-end verification of real server connection, automatic song scanning, server playlists
@@ -254,7 +259,7 @@ class ServerSyncAndPlaylistsTest {
         val pb = ProcessBuilder(
             javaBin.absolutePath,
             "-cp", System.getProperty("java.class.path"),
-            "aurora.MainKt", "--backend",
+            "aurora.core.app.MainKt", "--backend",
         )
         val appData = temp.newFolder("local-appdata")
         pb.environment()["LOCALAPPDATA"] = appData.absolutePath

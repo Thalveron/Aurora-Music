@@ -1,8 +1,9 @@
-package aurora.together
+package aurora.features.together
 
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+import aurora.features.library.*
 
 internal class TogetherClient(
     private val roomId: String,

@@ -1,8 +1,9 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Xaml;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
 namespace Aurora.WinUI;
 
@@ -41,7 +42,7 @@ public partial class App : Application
         // Initialize localization and saved theme synchronously BEFORE InitializeComponent().
         // Keep App() constructor free of WinUI DependencyObject allocations (SolidColorBrush/Resources),
         // which are applied in OnLaunched() right before MainWindow is constructed.
-        Registry.LocalizationService.InitializeSynchronously();
+        AuroraWinUI.Core.LocalizationService.InitializeSynchronously();
         _startupTheme = StartupThemeService.InitializeSynchronously();
         try
         {

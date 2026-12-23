@@ -6,10 +6,6 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Services;
-using Aurora.WinUI.Views;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
@@ -25,8 +21,17 @@ using Windows.Graphics;
 using Windows.Storage.Pickers;
 using Windows.UI;
 using WinRT.Interop;
+using Aurora.WinUI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Ambient;
+using AuroraWinUI.Features.Home;
+using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Settings;
+using AuroraWinUI.Features.Together;
+using AuroraWinUI.Features.Tray;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// The single WinUI 3 application window. It owns the native frame (AppWindow), the custom
@@ -3043,7 +3048,7 @@ public sealed partial class MainWindow : Window
             AppearanceSettingsHost.Children.Add(resetColors);
 
             AppearanceSettingsHost.Children.Add(SectionLabel("播放页标题对齐"));
-            var titleAlign = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left });
+            var titleAlign = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left });
             foreach (var (label, value) in new[] { ("靠左", "LEFT"), ("居中", "CENTER"), ("靠右", "RIGHT") })
             {
                 titleAlign.Items.Add(new ComboBoxItem { Content = label, Tag = value });
@@ -3065,7 +3070,7 @@ public sealed partial class MainWindow : Window
             AppearanceSettingsHost.Children.Add(titleAlign);
 
             AppearanceSettingsHost.Children.Add(SectionLabel("正在播放背景"));
-            var mode = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left });
+            var mode = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left });
             foreach (var (label, value) in new[]
                      {
                          ("纯色", "PLAIN"), ("封面模糊", "BLUR"), ("动态模糊", "ANIMATED"),
@@ -3272,7 +3277,7 @@ public sealed partial class MainWindow : Window
     private ComboBox EngineCombo(string label, (string Label, string Value)[] options,
         string selected, string key, bool nested)
     {
-        var combo = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Header = label, Width = 280, HorizontalAlignment = HorizontalAlignment.Left });
+        var combo = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Header = label, Width = 280, HorizontalAlignment = HorizontalAlignment.Left });
         for (var i = 0; i < options.Length; i++)
         {
             combo.Items.Add(new ComboBoxItem { Content = options[i].Label, Tag = options[i].Value });
@@ -3362,7 +3367,7 @@ public sealed partial class MainWindow : Window
             FontSize = 12.5,
             VerticalAlignment = VerticalAlignment.Center,
         });
-        var combo = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left });
+        var combo = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 220, HorizontalAlignment = HorizontalAlignment.Left });
         var selected = 0;
         for (var i = 0; i < options.Length; i++)
         {
@@ -4261,7 +4266,7 @@ public sealed partial class MainWindow : Window
     private FrameworkElement SettingsCombo(string label, (string Label, string Value)[] options,
         string selected, string key)
     {
-        var combo = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Width = 240, HorizontalAlignment = HorizontalAlignment.Right });
+        var combo = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 240, HorizontalAlignment = HorizontalAlignment.Right });
         foreach (var (text, value) in options)
         {
             combo.Items.Add(new ComboBoxItem { Content = text, Tag = value });

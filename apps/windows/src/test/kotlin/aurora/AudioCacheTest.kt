@@ -20,6 +20,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 class AudioCacheTest {
     @get:Rule val temp = TemporaryFolder()

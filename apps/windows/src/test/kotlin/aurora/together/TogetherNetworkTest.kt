@@ -15,6 +15,8 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import aurora.core.i18n.*
+import aurora.features.together.*
 
 class TogetherNetworkTest {
     @get:Rule val temp = TemporaryFolder()

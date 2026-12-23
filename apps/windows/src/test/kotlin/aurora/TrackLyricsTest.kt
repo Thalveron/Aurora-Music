@@ -5,6 +5,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlin.test.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 class TrackLyricsTest {
     @get:Rule val temp = TemporaryFolder()

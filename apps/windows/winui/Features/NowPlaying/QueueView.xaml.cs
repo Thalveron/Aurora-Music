@@ -1,15 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
+using AuroraWinUI.Features.Together;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.NowPlaying;
 
 /// <summary>Full playback queue: play, reorder and remove entries, clear the queue.</summary>
 public sealed partial class QueueView : UserControl

@@ -1,9 +1,10 @@
 using System;
 using System.Threading.Tasks;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Xaml;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 public sealed partial class MainWindow
 {

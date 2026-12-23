@@ -12,6 +12,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /** Pause/resume state machine: a paused transfer must continue from its byte offset. */
 class UploadResumeTest {

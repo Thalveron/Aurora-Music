@@ -5,10 +5,6 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
-using Aurora.WinUI.Views;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
@@ -21,8 +17,9 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Graphics;
 using Windows.UI;
 using WinRT.Interop;
+using AuroraWinUI.Core;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 public sealed partial class MainWindow
 {

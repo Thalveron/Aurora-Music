@@ -1,6 +1,9 @@
 package aurora
 
 import kotlin.test.*
+import aurora.core.audio.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /** The audio backend must describe the real Windows output path, not an aspirational one. */
 class AudioEngineTest {

@@ -6,6 +6,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.playback.*
 
 class PlaybackQueueConsistencyTest {
     private fun track(i: Int) = Track(

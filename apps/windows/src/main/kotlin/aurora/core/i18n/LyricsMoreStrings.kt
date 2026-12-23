@@ -1,4 +1,8 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 private val lyricMoreKeys = listOf(
     "Lyric alignment", "Auto-scroll to the current line", "Match lyrics online",

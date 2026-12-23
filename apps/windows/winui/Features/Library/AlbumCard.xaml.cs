@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>Shared album/artist artwork card used by Home and collection grids.</summary>
 public sealed partial class AlbumCard : UserControl

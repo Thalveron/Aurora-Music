@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.playback
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +18,11 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
 import kotlin.math.abs
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 private val lyricsHttp get() = sharedHttpNoRedirect
 private val lyricsJson = Json { ignoreUnknownKeys = true }

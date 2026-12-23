@@ -7,6 +7,9 @@ import java.io.File
 import java.net.InetSocketAddress
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /** libmpv HTTP Range + seek, without a real server or audio device. */
 class MpvHttpSeekTest {

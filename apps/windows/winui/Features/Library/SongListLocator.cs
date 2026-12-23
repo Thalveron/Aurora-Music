@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Shared helper for matching the currently playing track (including merged multi-version groups)

@@ -1,6 +1,6 @@
 using Microsoft.UI.Xaml;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Single compiled source of the product identity. Window title, taskbar/task-switcher name,

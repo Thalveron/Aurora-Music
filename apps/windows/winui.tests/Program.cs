@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Aurora.WinUI.Services;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Library;
 
 namespace Aurora.WinUI.Tests;
 

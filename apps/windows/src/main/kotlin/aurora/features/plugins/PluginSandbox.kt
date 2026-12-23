@@ -1,6 +1,6 @@
-package aurora.plugins
+package aurora.features.plugins
 
-import aurora.DiagLogger
+import aurora.core.logging.DiagLogger
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.asyncFunction
 import com.dokar.quickjs.binding.function
@@ -51,6 +51,13 @@ import javax.crypto.Cipher
 import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Isolated QuickJS execution sandbox for untrusted third-party music plugins.

@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val cacheHintKeys = listOf(
     "Cache the complete original server audio in the background; play from it when the server is offline",

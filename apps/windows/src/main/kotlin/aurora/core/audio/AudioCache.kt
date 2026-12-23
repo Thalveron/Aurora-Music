@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.audio
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +22,11 @@ import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
 import java.util.HexFormat
 import kotlin.streams.toList
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 @Serializable
 internal data class AudioCacheMeta(

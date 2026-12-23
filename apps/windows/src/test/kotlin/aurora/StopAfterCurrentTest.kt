@@ -4,6 +4,9 @@ import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import kotlin.test.*
+import aurora.core.audio.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 class StopAfterCurrentTest {
     @get:Rule val temp = TemporaryFolder()

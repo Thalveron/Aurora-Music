@@ -9,8 +9,12 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.Settings;
+using AuroraWinUI.Features.Shell;
+using AuroraWinUI.Features.Together;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Core;
 
 public sealed class TrackVersionInfo
 {
@@ -711,7 +715,7 @@ public sealed class BackendClient : IDisposable
         var home = FindAuroraHome();
         if (home is null)
         {
-            StatusChanged?.Invoke(Aurora.WinUI.Registry.LocalizationService.Get("Audio engine not found"));
+            StatusChanged?.Invoke(AuroraWinUI.Core.LocalizationService.Get("Audio engine not found"));
             return Task.FromResult(false);
         }
         Home = home;
@@ -719,7 +723,7 @@ public sealed class BackendClient : IDisposable
         var libs = Path.Combine(home, "lib");
         if (!File.Exists(java) || !Directory.Exists(libs))
         {
-            StatusChanged?.Invoke(Aurora.WinUI.Registry.LocalizationService.Get("Audio engine files are incomplete"));
+            StatusChanged?.Invoke(AuroraWinUI.Core.LocalizationService.Get("Audio engine files are incomplete"));
             return Task.FromResult(false);
         }
 
@@ -764,7 +768,7 @@ public sealed class BackendClient : IDisposable
         }
         info.ArgumentList.Add("-cp");
         info.ArgumentList.Add(Path.Combine(libs, "*"));
-        info.ArgumentList.Add("aurora.MainKt");
+        info.ArgumentList.Add("aurora.core.app.MainKt");
         _ = Task.Run(CleanupStaleTempInstallers);
         info.ArgumentList.Add("--backend");
 
@@ -788,12 +792,12 @@ public sealed class BackendClient : IDisposable
                     {
                         _running = false;
                         FailPending();
-                        if (!_disposed) StatusChanged?.Invoke(Aurora.WinUI.Registry.LocalizationService.Get("Audio engine stopped"));
+                        if (!_disposed) StatusChanged?.Invoke(AuroraWinUI.Core.LocalizationService.Get("Audio engine stopped"));
                     }
                 };
                 if (!process.Start())
                 {
-                    StatusChanged?.Invoke(Aurora.WinUI.Registry.LocalizationService.Get("Audio engine failed to start"));
+                    StatusChanged?.Invoke(AuroraWinUI.Core.LocalizationService.Get("Audio engine failed to start"));
                     return false;
                 }
                 _process = process;
@@ -801,13 +805,13 @@ public sealed class BackendClient : IDisposable
                 _job = ProcessJob.Attach(process);
                 process.BeginOutputReadLine();
                 process.BeginErrorReadLine();
-                StatusChanged?.Invoke(Aurora.WinUI.Registry.LocalizationService.Get("Connecting to audio engine…"));
+                StatusChanged?.Invoke(AuroraWinUI.Core.LocalizationService.Get("Connecting to audio engine…"));
                 return true;
             }
             catch (Exception ex)
             {
                 ErrorReceived?.Invoke(ex.Message);
-                StatusChanged?.Invoke(Aurora.WinUI.Registry.LocalizationService.Get("Audio engine failed to start"));
+                StatusChanged?.Invoke(AuroraWinUI.Core.LocalizationService.Get("Audio engine failed to start"));
                 return false;
             }
         });
@@ -1884,7 +1888,7 @@ public sealed class BackendClient : IDisposable
                 "BackendClient.InstallUpdate",
                 $"Release root not detected. baseDir={AppContext.BaseDirectory}, processPath={Environment.ProcessPath}, home={Home}, cwd={Environment.CurrentDirectory}");
             throw new InvalidOperationException(
-                Aurora.WinUI.Registry.LocalizationService.Get("Start the update from the Windows release package"));
+                AuroraWinUI.Core.LocalizationService.Get("Start the update from the Windows release package"));
         }
 
         // Probe write permissions in both root and lib\ BEFORE exiting the app or invoking silent /S.
@@ -1901,7 +1905,7 @@ public sealed class BackendClient : IDisposable
             throw new UpdateInstallPermissionException(
                 root,
                 path,
-                Aurora.WinUI.Registry.LocalizationService.Get(
+                AuroraWinUI.Core.LocalizationService.Get(
                     "The current install directory is not writable for silent updates. Please run the verified installer as administrator or overwrite manually."));
         }
 
@@ -2546,7 +2550,7 @@ public sealed class BackendClient : IDisposable
         var url = JsonText(root, "url");
         if (string.IsNullOrWhiteSpace(url))
         {
-            throw new InvalidOperationException(Registry.LocalizationService.Get("Share failed"));
+            throw new InvalidOperationException(AuroraWinUI.Core.LocalizationService.Get("Share failed"));
         }
         return (url, JsonText(root, "id"));
     }

@@ -10,6 +10,7 @@ import java.net.http.HttpResponse
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.features.together.*
 
 class TogetherMediaTest {
     @get:Rule val temp = TemporaryFolder()

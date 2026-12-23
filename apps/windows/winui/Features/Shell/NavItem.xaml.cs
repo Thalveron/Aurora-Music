@@ -1,13 +1,13 @@
 using System;
-using Aurora.WinUI.Services;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using AuroraWinUI.Core;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// One navigation row. Geometry and state colors come from the global navigation tokens;

@@ -1,12 +1,18 @@
-package aurora.plugins
+package aurora.features.plugins
 
-import aurora.DiagLogger
+import aurora.core.i18n.tr
+import aurora.core.logging.DiagLogger
 import java.net.InetAddress
 import java.net.URI
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * Security boundary and sanitization helpers for untrusted third-party music plugins.
@@ -114,7 +120,7 @@ internal object PluginSecurity {
         val uri = validateUrl(rawUrl)
         if (!allowLoopbackForTests && !uri.scheme.equals("https", ignoreCase = true)) {
             throw SecurityException(
-                aurora.tr(
+                aurora.core.i18n.tr(
                     "出于安全考虑，远程插件和订阅必须使用 HTTPS 地址",
                     "For security, remote plugin scripts and subscriptions must use HTTPS",
                 ),

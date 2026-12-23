@@ -3,6 +3,9 @@ package aurora
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /**
  * Parsing tests built from the shapes the real servers return. These are the cases the old

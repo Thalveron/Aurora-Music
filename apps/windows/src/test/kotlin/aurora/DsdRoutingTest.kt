@@ -5,6 +5,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import aurora.features.library.*
 
 class DsdRoutingTest {
     @get:Rule val temp = TemporaryFolder()

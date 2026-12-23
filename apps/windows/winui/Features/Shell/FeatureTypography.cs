@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 internal static class FeatureTypography
 {

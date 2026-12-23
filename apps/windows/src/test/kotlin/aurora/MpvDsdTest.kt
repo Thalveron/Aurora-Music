@@ -5,6 +5,8 @@ import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 /** Probe libmpv DSD container handling with ao=null; no DAC and no DoP output. */
 class MpvDsdTest {

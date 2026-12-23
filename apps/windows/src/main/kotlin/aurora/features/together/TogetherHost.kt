@@ -1,4 +1,6 @@
-package aurora.together
+package aurora.features.together
+
+import aurora.core.network.PeerRateLimiter
 
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -10,6 +12,9 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 internal data class TogetherPendingConnection(
     val requestId: String,
@@ -115,7 +120,7 @@ internal class TogetherHost(
     }
 
     private val peerSlots = java.util.concurrent.Semaphore(32)
-    private val rateLimiter = aurora.PeerRateLimiter(maxPerWindow = 20, windowMs = 60_000L)
+    private val rateLimiter = aurora.core.network.PeerRateLimiter(maxPerWindow = 20, windowMs = 60_000L)
 
     private fun acceptLoop() {
         while (active.get()) {

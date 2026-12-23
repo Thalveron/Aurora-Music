@@ -2,14 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Aurora.WinUI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>Implemented by views that cache <see cref="TrackDto"/> lists so rating updates stay in sync.</summary>
 public interface ITrackRatingConsumer

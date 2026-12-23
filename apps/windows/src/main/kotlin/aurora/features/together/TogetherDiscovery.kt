@@ -1,4 +1,4 @@
-package aurora.together
+package aurora.features.together
 
 import kotlinx.serialization.Serializable
 import java.net.DatagramPacket

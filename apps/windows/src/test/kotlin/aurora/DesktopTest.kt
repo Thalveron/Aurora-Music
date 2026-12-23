@@ -11,6 +11,11 @@ import java.security.MessageDigest
 import java.util.HexFormat
 import javax.sound.sampled.*
 import kotlin.test.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 class DesktopTest {
     @get:Rule val temp = TemporaryFolder()

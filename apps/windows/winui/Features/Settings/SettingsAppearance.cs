@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Services;
 using Microsoft.UI;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -12,8 +10,10 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.UI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// Compact appearance settings: standard selectors, complete colour presets/picker,
@@ -88,7 +88,7 @@ public sealed partial class MainWindow
     private ComboBox AppearanceCombo((string Value, string Label)[] options, string selected,
         Func<string, Task?> changed)
     {
-        var combo = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox
+        var combo = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox
         {
             Style = (Style)Application.Current.Resources["SettingsComboStyle"],
             Width = 220,

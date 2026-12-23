@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val shortcutActionKeys = listOf(
     "Play / pause", "Next track", "Previous track", "Seek forward 5s", "Seek back 5s",

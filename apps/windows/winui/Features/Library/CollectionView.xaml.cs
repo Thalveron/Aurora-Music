@@ -3,17 +3,17 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// One flat catalogue page (local, server, favorites, playlist). All tabs share the same
@@ -2186,7 +2186,7 @@ public sealed partial class CollectionView : UserControl, ITrackRatingConsumer
                     .Where(a => a.Enabled && a.Status == "CONNECTED" &&
                         !string.Equals(a.Protocol, "plex", StringComparison.OrdinalIgnoreCase))
                     .ToList();
-                var accountBox = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox { Header = "服务器账号", Width = 320 });
+                var accountBox = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Header = "服务器账号", Width = 320 });
                 foreach (var account in accounts)
                 {
                     var label = string.IsNullOrWhiteSpace(account.DisplayName) ? account.Key : account.DisplayName;

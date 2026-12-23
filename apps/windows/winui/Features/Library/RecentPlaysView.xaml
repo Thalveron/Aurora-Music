@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="Aurora.WinUI.Views.RecentPlaysView"
+    x:Class="AuroraWinUI.Features.Library.RecentPlaysView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:library="using:AuroraWinUI.Features.Library"
+    xmlns:core="using:AuroraWinUI.Core"
+    xmlns:shell="using:AuroraWinUI.Features.Shell">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -12,7 +14,7 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <controls:PageHeader x:Name="Header" Grid.Row="0" Margin="30,24,30,14" />
+        <shell:PageHeader x:Name="Header" Grid.Row="0" Margin="30,24,30,14" />
 
         <Grid x:Name="ToolbarGrid" Grid.Row="1" Margin="30,0,34,16" ColumnSpacing="12" SizeChanged="ToolbarGrid_SizeChanged">
             <Grid.RowDefinitions>
@@ -51,7 +53,7 @@
                                    Foreground="#FFFFFF" VerticalAlignment="Center" />
                     </StackPanel>
                 </Button>
-                <controls:RefreshButton x:Name="RefreshButton" Click="Refresh_Click" />
+                <core:RefreshButton x:Name="RefreshButton" Click="Refresh_Click" />
                 <Button x:Name="ClearButton" Content="清空历史"
                         Style="{StaticResource SettingsActionButtonStyle}"
                         Height="34" CornerRadius="17" Padding="16,0" Margin="0,0,2,0"
@@ -118,7 +120,7 @@
                 </ListView.ItemsPanel>
                 <ListView.ItemTemplate>
                     <DataTemplate>
-                        <controls:SongRow TableMode="True" HorizontalAlignment="Stretch" />
+                        <library:SongRow TableMode="True" HorizontalAlignment="Stretch" />
                     </DataTemplate>
                 </ListView.ItemTemplate>
                 <ListView.ItemContainerStyle>
@@ -129,7 +131,7 @@
                 </ListView.ItemContainerStyle>
             </ListView>
 
-            <controls:LocatePlayingButton x:Name="LocateCurrentButton"
+            <library:LocatePlayingButton x:Name="LocateCurrentButton"
                                           Grid.Row="1"
                                           HorizontalAlignment="Right"
                                           VerticalAlignment="Bottom"

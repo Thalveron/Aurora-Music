@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.servers
 
 import java.io.ByteArrayInputStream
 import java.net.URI
@@ -15,6 +15,10 @@ import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.Flow
 import javax.xml.parsers.DocumentBuilderFactory
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /** One child returned by a WebDAV PROPFIND. */
 internal data class DavEntry(val name: String, val path: String, val directory: Boolean, val size: Long)

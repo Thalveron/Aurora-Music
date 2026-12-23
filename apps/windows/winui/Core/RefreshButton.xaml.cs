@@ -1,11 +1,11 @@
 using System;
-using Aurora.WinUI.Registry;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Unified fixed-size circular icon refresh button with GPU-composited center rotation

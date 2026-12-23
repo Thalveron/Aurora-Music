@@ -4,6 +4,9 @@ import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import kotlin.test.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 class Release443Test {
     @Test fun loginPolicy() {

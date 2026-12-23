@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 using Windows.UI;
+using AuroraWinUI.Core;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.NowPlaying;
 
 /// <summary>
 /// Computes smooth karaoke sweep progress (word-timed when available, phrase-interpolated otherwise)

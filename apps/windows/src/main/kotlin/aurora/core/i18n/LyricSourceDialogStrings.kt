@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val lyricSourceDialogKeys = listOf(
     "Name", "URL (public, LAN or self-hosted)", "Compatible API type",

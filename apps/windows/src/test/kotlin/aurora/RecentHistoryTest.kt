@@ -6,6 +6,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 class RecentHistoryTest {
     private fun createDesk(): Desk {

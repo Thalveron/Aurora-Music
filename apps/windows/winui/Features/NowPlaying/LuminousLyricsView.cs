@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
-using Aurora.WinUI.Services;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Effects;
@@ -15,8 +14,11 @@ using Microsoft.UI.Xaml.Input;
 using Windows.Foundation;
 using Windows.UI;
 using Windows.UI.Text;
+using Aurora.WinUI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.NowPlaying;
 
 /// <summary>
 /// Standalone GPU-accelerated "Luminous Lyrics" (流光歌词) renderer inspired by QQ Music:

@@ -5,6 +5,8 @@ import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 /**
  * Software-level bit-perfect verification. It compares libmpv's decoded PCM with a known

@@ -5,6 +5,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.app.*
+import aurora.core.audio.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /** Retry snackbars must dispatch once and clear themselves. */
 class RetryActionTest {

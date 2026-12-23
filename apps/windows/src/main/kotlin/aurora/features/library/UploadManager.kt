@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.library
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -18,6 +18,12 @@ import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Runs real WebDAV uploads: one task per (account × file), at most two concurrent transfers

@@ -1,6 +1,10 @@
-package aurora.together
+package aurora.features.together
 
 import kotlinx.serialization.Serializable
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /** Permissions are checked by the creator, never only by hiding UI. */
 enum class TogetherPermission {

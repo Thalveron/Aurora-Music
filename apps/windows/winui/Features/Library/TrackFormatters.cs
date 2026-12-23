@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using Aurora.WinUI.Registry;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.Library;
 
 /// <summary>
 /// Shared track formatting, placeholder metadata filtering, quality badge mapping,
@@ -401,7 +402,7 @@ public static class TrackFormatters
         TrackInfo track,
         Action<string> onSelect)
     {
-        var dark = Controls.ThemedDialogs.IsAppDark;
+        var dark = AuroraWinUI.Core.ThemedDialogs.IsAppDark;
         var flyout = new Flyout
         {
             Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Top,
@@ -436,8 +437,8 @@ public static class TrackFormatters
             else regular.Add(v);
         }
 
-        var primaryFg = Controls.ThemedDialogs.PrimaryTextBrush(dark);
-        var secondaryFg = Controls.ThemedDialogs.SecondaryTextBrush(dark);
+        var primaryFg = AuroraWinUI.Core.ThemedDialogs.PrimaryTextBrush(dark);
+        var secondaryFg = AuroraWinUI.Core.ThemedDialogs.SecondaryTextBrush(dark);
         var goldFg = new SolidColorBrush(dark ? Color.FromArgb(255, 246, 200, 82) : Color.FromArgb(255, 168, 108, 0));
         var goldBg = new SolidColorBrush(dark ? Color.FromArgb(30, 246, 200, 82) : Color.FromArgb(24, 204, 138, 0));
         var goldBorder = new SolidColorBrush(dark ? Color.FromArgb(145, 246, 200, 82) : Color.FromArgb(135, 184, 120, 0));
@@ -618,7 +619,7 @@ public static class TrackFormatters
         }
 
         flyout.Content = root;
-        return Controls.ThemedDialogs.ApplyFlyoutTheme(flyout);
+        return AuroraWinUI.Core.ThemedDialogs.ApplyFlyoutTheme(flyout);
     }
 
     private static string FormatSampleRateShort(int samplingRateHz)

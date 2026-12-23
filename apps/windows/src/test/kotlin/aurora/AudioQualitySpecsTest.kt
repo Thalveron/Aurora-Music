@@ -11,6 +11,8 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
 import javax.sound.sampled.AudioSystem
 import kotlin.test.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 class AudioQualitySpecsTest {
     @get:Rule val temp = TemporaryFolder()

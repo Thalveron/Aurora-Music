@@ -13,6 +13,11 @@ import java.nio.file.Files
 import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /** Jellyfin native lyrics/cover endpoints, validated against a real HTTP server. */
 class JellyfinUploadTest {

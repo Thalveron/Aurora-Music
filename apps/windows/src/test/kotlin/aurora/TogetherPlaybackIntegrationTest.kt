@@ -1,8 +1,8 @@
 package aurora
 
-import aurora.together.TogetherDevice
-import aurora.together.TogetherPlatform
-import aurora.together.TogetherSettings
+import aurora.features.together.TogetherDevice
+import aurora.features.together.TogetherPlatform
+import aurora.features.together.TogetherSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assume.assumeTrue
@@ -13,6 +13,9 @@ import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.together.*
 
 /** Real host/member player path: creator WAV -> encrypted proxy -> existing libmpv (silent). */
 class TogetherPlaybackIntegrationTest {

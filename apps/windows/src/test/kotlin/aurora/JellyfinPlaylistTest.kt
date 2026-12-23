@@ -9,6 +9,7 @@ import java.net.InetSocketAddress
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.features.servers.*
 
 class JellyfinPlaylistTest {
     private lateinit var server: HttpServer

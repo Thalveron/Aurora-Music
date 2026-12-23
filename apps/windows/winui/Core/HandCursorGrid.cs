@@ -1,7 +1,7 @@
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml.Controls;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Completely transparent, template-free Grid hotspot that displays the system hand cursor on hover

@@ -1,22 +1,5 @@
-package aurora
+package aurora.features.together
 
-import aurora.together.TogetherBeacon
-import aurora.together.TogetherClient
-import aurora.together.TogetherControlCommand
-import aurora.together.TogetherDevice
-import aurora.together.TogetherDiscovery
-import aurora.together.TogetherHost
-import aurora.together.TogetherInvite
-import aurora.together.TogetherMediaInfo
-import aurora.together.TogetherMediaProxy
-import aurora.together.TogetherMemberView
-import aurora.together.TogetherPendingJoin
-import aurora.together.TogetherPlatform
-import aurora.together.TogetherProtocol
-import aurora.together.TogetherRoom
-import aurora.together.TogetherSettings
-import aurora.together.TogetherSnapshot
-import aurora.together.TogetherTrack
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +10,11 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 internal enum class TogetherRole { NONE, HOST, MEMBER }
 
@@ -147,7 +135,7 @@ internal class TogetherController(
             loop = d.session.loop.name.lowercase(),
             shuffle = d.session.shuffle,
             queue = queue,
-            lyrics = d.cues.map { aurora.together.TogetherLyricLine(it.at, it.text) }.take(2_000),
+            lyrics = d.cues.map { aurora.features.together.TogetherLyricLine(it.at, it.text) }.take(2_000),
         )
         if (room.settings.memberAddSongs) {
             val catalog = d.allSongs().asSequence()
@@ -494,7 +482,7 @@ internal class TogetherController(
         }
     }
 
-    fun download(track: aurora.together.TogetherTrack, target: java.io.File): Boolean {
+    fun download(track: aurora.features.together.TogetherTrack, target: java.io.File): Boolean {
         val server = proxy ?: return false
         return runCatching {
             val request = java.net.http.HttpRequest.newBuilder(

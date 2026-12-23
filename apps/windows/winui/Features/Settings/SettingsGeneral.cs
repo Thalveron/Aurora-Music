@@ -3,15 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 /// <summary>
 /// General settings page: basic app behavior, navigation/home visibility, library folders,
@@ -45,7 +44,7 @@ public sealed partial class MainWindow
         _buildingGeneral = true;
         try
         {
-            var language = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox
+            var language = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox
             {
                 Style = (Style)Application.Current.Resources["SettingsComboStyle"],
                 Width = 240,
@@ -747,7 +746,7 @@ public sealed partial class MainWindow
 
     private SettingsRow IntervalRow(string title, int current, string key, (int Value, string Label)[] options)
     {
-        var combo = Aurora.WinUI.Controls.ThemedDialogs.ThemeCombo(new ComboBox
+        var combo = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox
         {
             Style = (Style)Application.Current.Resources["SettingsComboStyle"],
             Width = 160,

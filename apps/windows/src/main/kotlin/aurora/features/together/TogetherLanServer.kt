@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.together
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -38,6 +38,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.plugins.*
 
 internal data class DiscoveredLanRoom(
     val roomId: String,
@@ -957,7 +964,7 @@ internal class TogetherLanServer(
         // Perform DNS/SSRF validation completely outside roomLock so slow DNS never stalls the room.
         val validatedPublicUrl = if (sourceType == "public_radio") {
             try {
-                aurora.plugins.PluginSecurity.validateUrl(publicUrl).toASCIIString()
+                aurora.features.plugins.PluginSecurity.validateUrl(publicUrl).toASCIIString()
             } catch (e: Exception) {
                 DiagLogger.warn("TogetherLanServer.SwitchRadio", "Blocked invalid radio URL", e)
                 writeJson(out, 400, "Bad Request", errorJson(tr("电台地址不合法或受安全策略限制", "Radio stream URL is invalid or blocked")))

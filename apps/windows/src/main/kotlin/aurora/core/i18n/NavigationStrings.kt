@@ -1,4 +1,7 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.core.app.*
+import aurora.features.library.*
 
 /** Navigation and settings-tab labels, kept separate from the page-body resource table. */
 internal val navigationTextKeys: List<String> = listOf(

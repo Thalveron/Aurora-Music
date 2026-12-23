@@ -1,11 +1,5 @@
-package aurora
+package aurora.features.plugins
 
-import aurora.plugins.PluginImportOutcome
-import aurora.plugins.PluginMetadata
-import aurora.plugins.PluginSearchResult
-import aurora.plugins.PluginSecurity
-import aurora.plugins.PluginSubscription
-import aurora.plugins.PluginTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -22,6 +16,12 @@ import kotlinx.serialization.json.put
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 private val AUDIO_EXTS = setOf("flac", "mp3", "m4a", "aac", "ogg", "opus", "wav", "ape", "alac", "wma", "dsf", "dff")
 private val DUP_SUFFIX_RX = Regex("""\s*\(\d+\)\s*$""")
@@ -388,7 +388,7 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
             val rawJson = text(command, "rawJson").orEmpty().ifBlank { "{}" }
             val page = (number(command, "page") ?: 1).coerceAtLeast(1)
             pluginScope.launch(Dispatchers.IO) {
-                val topItem = aurora.plugins.PluginTopListItem(
+                val topItem = aurora.features.plugins.PluginTopListItem(
                     id = topListId,
                     title = title,
                     rawJson = rawJson,

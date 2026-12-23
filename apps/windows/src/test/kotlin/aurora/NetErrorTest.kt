@@ -6,6 +6,11 @@ import java.net.http.HttpTimeoutException
 import javax.net.ssl.SSLHandshakeException
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 class NetErrorTest {
     private fun describe(error: Throwable) = NetError.describe(error)

@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val cacheKeys = listOf(
     "Playback cache", "Enable playback cache", "Cache size", "Unlimited",

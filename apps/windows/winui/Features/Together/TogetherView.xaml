@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="Aurora.WinUI.Views.TogetherView"
+    x:Class="AuroraWinUI.Features.Together.TogetherView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:shell="using:AuroraWinUI.Features.Shell">
     <Grid Style="{StaticResource PageLayoutStyle}" RowSpacing="14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -11,7 +11,7 @@
         </Grid.RowDefinitions>
 
         <!-- Shared page header (Lobby uses right-side Server/Deploy button; Room hides Lobby button and shows Room header bar) -->
-        <controls:PageHeader x:Name="Header" />
+        <shell:PageHeader x:Name="Header" />
 
         <!-- ==================== LOBBY (UNJOINED) STATE ==================== -->
         <ScrollViewer x:Name="LobbyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">

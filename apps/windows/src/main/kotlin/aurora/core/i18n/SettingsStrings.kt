@@ -1,4 +1,7 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.core.app.*
+import aurora.features.library.*
 
 internal val settingsTextKeys: List<String> = listOf(
     UiText.ABOUT_VERSION, UiText.ABOUT_DEV_BUILD, UiText.ABOUT_CHECK, UiText.ABOUT_CHECKING,

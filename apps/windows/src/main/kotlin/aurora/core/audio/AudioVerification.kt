@@ -1,4 +1,9 @@
-package aurora
+package aurora.core.audio
+
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * Bit-perfect evidence is deliberately split from the user-facing promise:

@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val lyricSourceKeys = listOf(
     "Lyric sources", "Built-in", "Disabled", "Move lyric source up", "Move lyric source down",

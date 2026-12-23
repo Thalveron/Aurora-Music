@@ -4,6 +4,8 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
 
 /** Repeated libmpv create/play/close cycles; catches thread leaks and use-after-free regressions. */
 class MpvLifecycleStressTest {

@@ -1,6 +1,6 @@
 using System;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Shared responsive card-grid calculator used across Home, Collection (Albums/Artists/Discover),

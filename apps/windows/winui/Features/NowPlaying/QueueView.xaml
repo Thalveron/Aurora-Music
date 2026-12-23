@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <UserControl
-    x:Class="Aurora.WinUI.Views.QueueView"
+    x:Class="AuroraWinUI.Features.NowPlaying.QueueView"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:controls="using:Aurora.WinUI.Controls">
+    xmlns:shell="using:AuroraWinUI.Features.Shell">
     <Grid Style="{StaticResource PageLayoutStyle}" RowSpacing="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -14,7 +14,7 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <controls:PageHeader x:Name="Header" />
+            <shell:PageHeader x:Name="Header" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right"
                         VerticalAlignment="Center">
                 <Button x:Name="HistoryButton" Content="播放历史" Click="History_Click" CornerRadius="8" />

@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.library
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -11,6 +11,13 @@ import java.io.IOException
 import java.nio.file.*
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.extension
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.playback.*
+import aurora.features.servers.*
+import aurora.features.settings.*
 
 @Serializable
 data class Track(val id: String, val title: String, val artist: String = "", val album: String = "",

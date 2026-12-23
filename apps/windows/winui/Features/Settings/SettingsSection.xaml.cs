@@ -1,7 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Features.Settings;
 
 /// <summary>
 /// A titled group inside the one-piece settings surface. Group headers, description,

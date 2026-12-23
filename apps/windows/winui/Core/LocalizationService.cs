@@ -3,8 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Registry;
+namespace AuroraWinUI.Core;
 
 /// <summary>Migration state for every feature, page, menu entry and setting.</summary>
 public enum FeatureStatus
@@ -419,14 +420,14 @@ public static class LocalizationService
         }
         catch (Exception ex)
         {
-            Aurora.WinUI.Services.AppLogger.Diag("LocalizationService.WriteLocaleCache", ex.Message);
+            AuroraWinUI.Core.AppLogger.Diag("LocalizationService.WriteLocaleCache", ex.Message);
         }
         finally
         {
             if (tempPath is not null)
             {
                 try { if (File.Exists(tempPath)) File.Delete(tempPath); }
-                catch (Exception cleanupEx) { Aurora.WinUI.Services.AppLogger.Diag("LocalizationService.WriteLocaleCache.Cleanup", cleanupEx.Message); }
+                catch (Exception cleanupEx) { AuroraWinUI.Core.AppLogger.Diag("LocalizationService.WriteLocaleCache.Cleanup", cleanupEx.Message); }
             }
         }
     }

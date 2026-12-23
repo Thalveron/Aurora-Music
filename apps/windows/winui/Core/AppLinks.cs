@@ -1,4 +1,4 @@
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Centralized external links and update endpoints for Aurora Music so website,

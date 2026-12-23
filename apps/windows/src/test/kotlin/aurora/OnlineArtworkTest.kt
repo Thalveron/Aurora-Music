@@ -3,6 +3,8 @@ package aurora
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import aurora.features.library.*
+import aurora.features.playback.*
 
 class OnlineArtworkTest {
     private val lookup = LyricsLookup("Creep", "Radiohead", 238.0, local = true)

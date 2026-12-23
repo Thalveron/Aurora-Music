@@ -1,9 +1,11 @@
-package aurora
+package aurora.features.library
 
 import java.io.File
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
+import aurora.core.audio.*
+import aurora.core.i18n.*
 
 /**
  * Pure application-layer multi-version track pairing, 6-tier universal quality classification

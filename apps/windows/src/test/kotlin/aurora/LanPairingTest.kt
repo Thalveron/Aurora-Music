@@ -6,6 +6,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 class LanPairingTest {
     @Test fun inviteRoundTripsAndContainsNoAccountSecret() {

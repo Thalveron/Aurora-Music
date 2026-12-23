@@ -1,4 +1,4 @@
-package aurora
+package aurora.features.servers
 
 import java.net.URI
 import java.net.URLEncoder
@@ -6,6 +6,10 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * Plex client. Plex speaks a completely different API from Subsonic and Jellyfin:

@@ -4,10 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
-using Aurora.WinUI.Views;
 using Microsoft.UI;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
@@ -17,8 +13,14 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Ambient;
+using AuroraWinUI.Features.Home;
+using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Together;
 
-namespace Aurora.WinUI;
+namespace AuroraWinUI.Features.Shell;
 
 public sealed partial class MainWindow
 {
@@ -526,16 +528,16 @@ public sealed partial class MainWindow
         if (SettingsPanel.Visibility == Visibility.Visible) return SettingsScroll.VerticalOffset;
         return PageHost.Content switch
         {
-            Views.HomeView home => home.CaptureScrollOffset(),
-            Views.PlaylistsView playlists => playlists.CaptureScrollOffset(),
-            Views.SearchView search => search.CaptureScrollOffset(),
-            Views.OnlineLibraryView online => online.CaptureScrollOffset(),
-            Views.RecentPlaysView recent => recent.CaptureScrollOffset(),
-            Views.ListeningStatsView stats => stats.CaptureScrollOffset(),
-            Views.OfflineCacheView offline => offline.CaptureScrollOffset(),
-            Views.AmbientView ambient => ambient.CaptureScrollOffset(),
-            Views.CollectionView collection => collection.CaptureScrollOffset(),
-            Views.AlbumView album => album.CaptureScrollOffset(),
+            AuroraWinUI.Features.Home.HomeView home => home.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.PlaylistsView playlists => playlists.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.SearchView search => search.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.OnlineLibraryView online => online.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.RecentPlaysView recent => recent.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.ListeningStatsView stats => stats.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.OfflineCacheView offline => offline.CaptureScrollOffset(),
+            AuroraWinUI.Features.Ambient.AmbientView ambient => ambient.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.CollectionView collection => collection.CaptureScrollOffset(),
+            AuroraWinUI.Features.Library.AlbumView album => album.CaptureScrollOffset(),
             _ => 0,
         };
     }
@@ -553,16 +555,16 @@ public sealed partial class MainWindow
             }
             switch (PageHost.Content)
             {
-                case Views.HomeView home: home.RestoreScrollOffset(offset); break;
-                case Views.PlaylistsView playlists: playlists.RestoreScrollOffset(offset); break;
-                case Views.SearchView search: search.RestoreScrollOffset(offset); break;
-                case Views.OnlineLibraryView online: online.RestoreScrollOffset(offset); break;
-                case Views.RecentPlaysView recent: recent.RestoreScrollOffset(offset); break;
-                case Views.ListeningStatsView stats: stats.RestoreScrollOffset(offset); break;
-                case Views.OfflineCacheView offline: offline.RestoreScrollOffset(offset); break;
-                case Views.AmbientView ambient: ambient.RestoreScrollOffset(offset); break;
-                case Views.CollectionView collection: collection.RestoreScrollOffset(offset); break;
-                case Views.AlbumView album: album.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Home.HomeView home: home.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.PlaylistsView playlists: playlists.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.SearchView search: search.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.OnlineLibraryView online: online.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.RecentPlaysView recent: recent.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.ListeningStatsView stats: stats.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.OfflineCacheView offline: offline.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Ambient.AmbientView ambient: ambient.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.CollectionView collection: collection.RestoreScrollOffset(offset); break;
+                case AuroraWinUI.Features.Library.AlbumView album: album.RestoreScrollOffset(offset); break;
             }
         });
     }

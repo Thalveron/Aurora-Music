@@ -1,8 +1,5 @@
-package aurora
+package aurora.features.together
 
-import aurora.together.TogetherFileMediaSource
-import aurora.together.TogetherMediaSource
-import aurora.together.TogetherMediaStream
 import java.io.File
 import java.io.InputStream
 import java.io.RandomAccessFile
@@ -11,6 +8,12 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.time.Duration
+import aurora.core.audio.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Creator-side bridge between the existing catalogue/server clients and the encrypted

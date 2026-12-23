@@ -1,9 +1,10 @@
-package aurora
+package aurora.features.library
 
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import aurora.core.logging.*
 
 /**
  * Keeps the last scanned server catalogue on disk so "all music" has content the moment the

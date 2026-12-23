@@ -12,8 +12,9 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Storage.Streams;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// Loads local or remote cover images off the UI thread into memory, then decodes safely into

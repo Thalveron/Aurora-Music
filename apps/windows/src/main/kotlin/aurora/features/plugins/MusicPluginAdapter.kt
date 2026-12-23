@@ -1,4 +1,4 @@
-package aurora.plugins
+package aurora.features.plugins
 
 /**
  * Unified adapter interface for all supported third-party music plugin protocols.

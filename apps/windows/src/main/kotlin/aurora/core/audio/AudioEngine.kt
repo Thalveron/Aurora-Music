@@ -1,6 +1,8 @@
-package aurora
+package aurora.core.audio
 
 import java.io.File
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /** Playback states the UI understands, independent of any particular audio backend. */
 internal enum class PlaybackState { STOPPED, OPENING, BUFFERING, PLAYING, PAUSED, ENDED, ERROR }

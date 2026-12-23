@@ -2,8 +2,10 @@ using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Windows.Foundation;
+using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Controls;
+namespace AuroraWinUI.Core;
 
 /// <summary>
 /// A tiny content-sized wrap panel for settings chip groups. Unlike VariableSizedWrapGrid

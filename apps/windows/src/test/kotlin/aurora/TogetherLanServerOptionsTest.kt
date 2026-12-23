@@ -17,6 +17,9 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.together.*
 
 class TogetherLanServerOptionsTest {
     @get:Rule val temp = TemporaryFolder()

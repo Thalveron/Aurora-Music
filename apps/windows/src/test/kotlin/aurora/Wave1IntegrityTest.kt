@@ -18,6 +18,11 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Targeted regression tests for Wave 1 backend fixes:

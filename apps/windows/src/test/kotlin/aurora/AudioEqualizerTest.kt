@@ -4,6 +4,9 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.features.library.*
 
 class AudioEqualizerTest {
     @Test fun disabledOrFlatProducesEmptyFilter() {

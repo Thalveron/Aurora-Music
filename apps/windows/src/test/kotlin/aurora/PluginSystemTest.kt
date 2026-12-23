@@ -1,10 +1,10 @@
 package aurora
 
-import aurora.plugins.PluginManager
-import aurora.plugins.PluginProtocol
-import aurora.plugins.PluginSandbox
-import aurora.plugins.PluginSecurity
-import aurora.plugins.PluginSubscriptionManager
+import aurora.features.plugins.PluginManager
+import aurora.features.plugins.PluginProtocol
+import aurora.features.plugins.PluginSandbox
+import aurora.features.plugins.PluginSecurity
+import aurora.features.plugins.PluginSubscriptionManager
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -25,6 +25,12 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.core.app.*
+import aurora.core.i18n.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.plugins.*
 
 class PluginSystemTest {
 

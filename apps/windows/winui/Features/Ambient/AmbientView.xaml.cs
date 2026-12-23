@@ -3,9 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Numerics;
 using System.Threading.Tasks;
-using Aurora.WinUI.Controls;
-using Aurora.WinUI.Registry;
-using Aurora.WinUI.Services;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
@@ -20,8 +17,12 @@ using Windows.Storage.Pickers;
 using Windows.UI;
 using Windows.UI.ViewManagement;
 using WinRT.Interop;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.NowPlaying;
+using AuroraWinUI.Features.Shell;
+using AuroraWinUI.Features.Tray;
 
-namespace Aurora.WinUI.Views;
+namespace AuroraWinUI.Features.Ambient;
 
 /// <summary>
 /// Cinematic 10-track ambient soundscape mixer.

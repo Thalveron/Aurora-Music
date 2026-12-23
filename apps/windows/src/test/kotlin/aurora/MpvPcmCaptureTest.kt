@@ -5,6 +5,9 @@ import org.junit.Test
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import aurora.core.audio.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 /**
  * Non-hardware verification: libmpv's PCM audio output plugin writes decoded samples to a

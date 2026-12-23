@@ -1,6 +1,10 @@
-package aurora
+package aurora.features.playback
 
 import kotlinx.coroutines.CancellationException
+import aurora.core.audio.*
+import aurora.core.logging.*
+import aurora.features.library.*
+import aurora.features.servers.*
 
 /**
  * Coordinates lightweight server "now playing" (`submission=false`) and scrobble

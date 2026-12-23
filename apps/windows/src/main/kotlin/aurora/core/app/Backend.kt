@@ -1,6 +1,6 @@
-package aurora
+package aurora.core.app
 
-import aurora.plugins.PluginManager
+import aurora.features.plugins.PluginManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +37,16 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import aurora.core.audio.*
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.plugins.*
+import aurora.features.servers.*
+import aurora.features.settings.*
+import aurora.features.together.*
 
 internal class BackendContext(
     val dataDir: File,
@@ -1639,7 +1649,7 @@ internal fun backendMain() {
     val plugins = PluginManager(File(dataDir, "plugins"))
     desk.pluginStreamResolver = { track, forceRefresh ->
         val cached = plugins.findCachedTrack(track.key)
-            ?: aurora.plugins.PluginTrack(
+            ?: aurora.features.plugins.PluginTrack(
                 id = track.id,
                 pluginId = track.source.removePrefix("plugin:"),
                 pluginName = track.pluginName,

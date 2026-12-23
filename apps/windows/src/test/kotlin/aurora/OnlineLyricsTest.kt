@@ -2,6 +2,8 @@ package aurora
 
 import java.net.URLDecoder
 import kotlin.test.*
+import aurora.features.library.*
+import aurora.features.playback.*
 
 class OnlineLyricsTest {
     private val track = Track("D:\\private\\recording.flac", "Play & Sing", "A-B", album = "private album")

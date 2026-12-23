@@ -1,4 +1,4 @@
-package aurora
+package aurora.core.network
 
 import com.sun.jna.platform.win32.Mpr
 import com.sun.jna.platform.win32.Winnetwk
@@ -10,6 +10,10 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.UUID
+import aurora.core.i18n.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * SMB transport over the Windows redirector (UNC path). It uses the OS SMB client, so domain,

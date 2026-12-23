@@ -1,7 +1,7 @@
-package aurora.plugins
+package aurora.features.plugins
 
-import aurora.DiagLogger
-import aurora.Track
+import aurora.core.logging.DiagLogger
+import aurora.features.library.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,6 +31,12 @@ import java.security.MessageDigest
 import java.time.Duration
 import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.playback.*
+import aurora.features.servers.*
 
 /**
  * Central manager for Aurora Music's multi-protocol third-party plugin system.

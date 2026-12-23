@@ -1,8 +1,9 @@
 using System;
 using System.IO;
 using System.Text;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.NowPlaying;
 
 /// <summary>
 /// Strict client-side lyric encoding detector & non-destructive UTF-8 (no BOM) converter

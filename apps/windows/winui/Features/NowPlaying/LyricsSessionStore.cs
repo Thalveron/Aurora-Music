@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Windows.UI;
+using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
+using AuroraWinUI.Features.Shell;
 
-namespace Aurora.WinUI.Services;
+namespace AuroraWinUI.Features.NowPlaying;
 
 /// <summary>
 /// Single shared lyric color state published by NowPlayingView / LyricsSessionStore

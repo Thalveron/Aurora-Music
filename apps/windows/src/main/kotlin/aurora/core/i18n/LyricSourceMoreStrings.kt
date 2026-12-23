@@ -1,4 +1,6 @@
-package aurora
+package aurora.core.i18n
+
+import aurora.features.library.*
 
 private val lyricSourceMoreKeys = listOf(
     "Matched in priority order; only enabled sources are requested. All disabled stops online matching.",
