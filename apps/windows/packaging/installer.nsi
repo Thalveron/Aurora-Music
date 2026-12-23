@@ -78,6 +78,7 @@ ShowUninstDetails nevershow
 
 ; Place startup UI plugins at the front of the datablock for immediate cold launch.
 ReserveFile /plugin System.dll
+ReserveFile /plugin Banner.dll
 !insertmacro MUI_RESERVEFILE_LANGDLL
 
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
@@ -90,6 +91,8 @@ Var portable
 Var attempts
 Var sysLangId
 Var auroraLocale
+Var updateMutex
+Var bannerVisible
 
 Var logfile
 Var logtext
@@ -506,9 +509,70 @@ Function WriteInitialLocaleIfFresh
   ${EndIf}
 FunctionEnd
 
+; Creates and owns Local\AuroraMusicUpdating during /AURORAUPDATE so any manual launch
+; before overwrite completes exits cleanly instead of loading half-written files.
+Function AcquireUpdateMutex
+  Push $0
+  Push $1
+  ${If} $updateMutex != 0
+  ${AndIf} $updateMutex != ""
+    Pop $1
+    Pop $0
+    Return
+  ${EndIf}
+  System::Call 'kernel32::CreateMutexW(p 0, i 1, w "Local\AuroraMusicUpdating") p.r0 ?e'
+  Pop $1
+  ${If} $0 != 0
+    ${If} $1 == 183 ; ERROR_ALREADY_EXISTS: another updater already holds the mutex
+      System::Call 'kernel32::CloseHandle(p r0)'
+      StrCpy $updateMutex 0
+      Pop $1
+      Pop $0
+      Abort
+    ${EndIf}
+    StrCpy $updateMutex $0
+  ${Else}
+    StrCpy $updateMutex 0
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Idempotently releases and closes Local\AuroraMusicUpdating before relaunch or on exit/failure.
+Function ReleaseUpdateMutex
+  Push $0
+  ${If} $updateMutex != 0
+  ${AndIf} $updateMutex != ""
+    StrCpy $0 $updateMutex
+    System::Call 'kernel32::ReleaseMutex(p r0)'
+    System::Call 'kernel32::CloseHandle(p r0)'
+    StrCpy $updateMutex 0
+  ${EndIf}
+  Pop $0
+FunctionEnd
+
+; Shows a concise non-blocking status banner during silent online updates so users
+; know the update is in progress and will relaunch automatically.
+Function ShowUpdateBanner
+  ${If} $online == 1
+  ${AndIf} $bannerVisible != 1
+    Banner::show /set 76 "$(STR_UPDATING_TITLE)" /set 1030 "$(STR_UPDATING_BODY)" "Aurora Music"
+    StrCpy $bannerVisible 1
+  ${EndIf}
+FunctionEnd
+
+Function HideUpdateBanner
+  ${If} $bannerVisible == 1
+    Banner::destroy
+    StrCpy $bannerVisible 0
+  ${EndIf}
+FunctionEnd
+
 Function .onInit
   ; Keep .onInit strictly free of nsExec, PowerShell, process scans, or disk churn
   ; so the setup wizard appears immediately (<1s) after double-clicking the installer.
+  StrCpy $updateMutex 0
+  StrCpy $bannerVisible 0
   StrCpy $logfile "$TEMP\AuroraMusic-install.log"
   Call DetectSystemLanguage
   ${IfNot} ${RunningX64}
@@ -531,12 +595,16 @@ Function .onInit
     ${IfNot} ${FileExists} "$INSTDIR\Uninstall.exe"
       StrCpy $portable 1
     ${EndIf}
+    Call AcquireUpdateMutex
+    Call ShowUpdateBanner
     System::Call 'kernel32::OpenProcess(i 0x100000, i 0, i r1) p.r2'
     ${If} $2 != 0
       System::Call 'kernel32::WaitForSingleObject(p r2, i 60000) i.r3'
       System::Call 'kernel32::CloseHandle(p r2)'
       ${If} $3 != 0
-        MessageBox MB_ICONSTOP "$(STR_ERR_STILL_RUNNING)"
+        Call HideUpdateBanner
+        Call ReleaseUpdateMutex
+        System::Call 'user32::MessageBoxW(p 0, t "$(STR_ERR_STILL_RUNNING)", t "$(STR_ERR_UPDATE_TITLE)", i 0x10)'
         Abort
       ${EndIf}
     ${EndIf}
@@ -547,6 +615,16 @@ Function .onInit
       !insertmacro MUI_LANGDLL_DISPLAY
     ${EndIf}
   ${EndIf}
+FunctionEnd
+
+Function .onInstSuccess
+  Call HideUpdateBanner
+  Call ReleaseUpdateMutex
+FunctionEnd
+
+Function .onInstFailed
+  Call HideUpdateBanner
+  Call ReleaseUpdateMutex
 FunctionEnd
 
 Function un.onInit
@@ -563,7 +641,7 @@ Section
   SetDetailsPrint none
   Delete "$logfile"
   StrCpy $logtext ""
-  !insertmacro Trace "install start version=${VERSION} online=$online portable=$portable lang=$LANGUAGE sysLangId=$sysLangId"
+  !insertmacro Trace "install start version=${VERSION} online=$online portable=$portable lang=$LANGUAGE sysLangId=$sysLangId updateMutex=$updateMutex"
   !insertmacro Trace "requested INSTDIR=$INSTDIR"
   ; Gracefully close any running AuroraWinUI.exe and bundled java.exe/javaw.exe
   ; strictly inside $INSTDIR\ before overwriting files (after user clicks Install).
@@ -653,12 +731,17 @@ Section
   ${EndIf}
   !insertmacro Trace "install done"
   launch:
+  Call HideUpdateBanner
+  Call ReleaseUpdateMutex
   ${If} $online == 1
+    !insertmacro Trace "update mutex released; launching updated AuroraWinUI.exe"
     Exec '"$INSTDIR\winui\AuroraWinUI.exe"'
   ${EndIf}
   Goto done
 
   extractFailed:
+    Call HideUpdateBanner
+    Call ReleaseUpdateMutex
     ${If} $online == 1
       ; Silent /S suppresses NSIS MessageBox via /SD IDOK; use direct Win32 MessageBoxW during online updates
       ; so unwritable-directory or locked-file failures never silently vanish without user guidance.

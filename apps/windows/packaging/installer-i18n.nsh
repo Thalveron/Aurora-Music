@@ -22,6 +22,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_ENGLISH} "Aurora Music · Update Failed"
 LangString STR_ERR_UPDATE_BODY ${LANG_ENGLISH} "Installation could not write files to:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nPlease check:$\r$\n1. The folder is writable by your account (if installed in Program Files, run the installer as administrator);$\r$\n2. Aurora Music has completely exited;$\r$\n3. Enough disk space is available.$\r$\n$\r$\nYour existing installation and settings were not modified.$\r$\nDiagnostic log: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_ENGLISH} "Installation could not extract files to:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nPlease check:$\r$\n1. Aurora Music has completely exited;$\r$\n2. The folder is writable by your account;$\r$\n3. Enough disk space is available.$\r$\n$\r$\nRun Setup again or pick another folder. Your settings were not deleted.$\r$\n$\r$\nDiagnostic log: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_ENGLISH} "Also delete personal settings, server accounts, listening history, and offline cache?"
+LangString STR_UPDATING_TITLE ${LANG_ENGLISH} "Updating Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_ENGLISH} "Updating Aurora Music — it will launch automatically when finished…"
 
 ; ---------- Simplified Chinese (2052) ----------
 LangString STR_CAPTION ${LANG_SIMPCHINESE} "Aurora Music · 安装"
@@ -44,6 +46,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_SIMPCHINESE} "Aurora Music · 更新失�
 LangString STR_ERR_UPDATE_BODY ${LANG_SIMPCHINESE} "安装未完成，文件无法写入：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n请确认：$\r$\n1. 当前目录对当前账号可写（如安装在 Program Files，请右键以管理员身份运行安装包）；$\r$\n2. Aurora Music 已完全退出；$\r$\n3. 磁盘空间充足。$\r$\n$\r$\n原有安装未被破坏，你的配置未被删除。$\r$\n诊断日志：$logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_SIMPCHINESE} "安装未完成，文件无法解压到：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n请确认：$\r$\n1. Aurora Music 已完全退出；$\r$\n2. 该目录对当前账号可写；$\r$\n3. 磁盘空间充足。$\r$\n$\r$\n重新运行安装程序，或在“选择安装位置”页换一个目录再试。你的配置未被删除。$\r$\n$\r$\n诊断日志：$logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_SIMPCHINESE} "是否同时删除个人配置、服务器账号、听歌记录与离线缓存？"
+LangString STR_UPDATING_TITLE ${LANG_SIMPCHINESE} "正在更新 Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_SIMPCHINESE} "正在更新 Aurora Music，完成后将自动启动…"
 
 ; ---------- Traditional Chinese (1028) ----------
 LangString STR_CAPTION ${LANG_TRADCHINESE} "Aurora Music · 安裝"
@@ -66,6 +70,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_TRADCHINESE} "Aurora Music · 更新失�
 LangString STR_ERR_UPDATE_BODY ${LANG_TRADCHINESE} "安裝未完成，檔案無法寫入：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n請確認：$\r$\n1. 目前帳戶對此目錄具寫入權限（若安裝於 Program Files，請以系統管理員身分執行安裝程式）；$\r$\n2. Aurora Music 已完全結束；$\r$\n3. 磁碟空間充足。$\r$\n$\r$\n原有安裝未被破壞，您的設定未被刪除。$\r$\n診斷日誌：$logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_TRADCHINESE} "安裝未完成，檔案無法解壓縮至：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n請確認：$\r$\n1. Aurora Music 已完全結束；$\r$\n2. 此目錄對目前帳戶可寫入；$\r$\n3. 磁碟空間充足。$\r$\n$\r$\n請重新執行安裝程式，或更換其他資料夾再試。您的設定未被刪除。$\r$\n$\r$\n診斷日誌：$logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_TRADCHINESE} "是否同時刪除個人設定、伺服器帳號、聽歌紀錄與離線快取？"
+LangString STR_UPDATING_TITLE ${LANG_TRADCHINESE} "正在更新 Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_TRADCHINESE} "正在更新 Aurora Music，完成後將自動啟動…"
 
 ; ---------- German (1031) ----------
 LangString STR_CAPTION ${LANG_GERMAN} "Aurora Music · Installation"
@@ -88,6 +94,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_GERMAN} "Aurora Music · Update fehlgesch
 LangString STR_ERR_UPDATE_BODY ${LANG_GERMAN} "Dateien konnten nicht geschrieben werden:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nBitte prüfen Sie:$\r$\n1. Schreibrechte für den Ordner (bei Program Files bitte als Administrator ausführen);$\r$\n2. Aurora Music wurde vollständig beendet;$\r$\n3. Genügend freier Speicherplatz.$\r$\n$\r$\nBestehende Installation und Einstellungen blieben unverändert.$\r$\nProtokoll: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_GERMAN} "Dateien konnten nicht entpackt werden nach:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nBitte prüfen Sie:$\r$\n1. Aurora Music wurde vollständig beendet;$\r$\n2. Schreibrechte für den Ordner;$\r$\n3. Genügend freier Speicherplatz.$\r$\n$\r$\nStarten Sie das Setup erneut oder wählen Sie einen anderen Ordner. Ihre Einstellungen wurden nicht gelöscht.$\r$\n$\r$\nProtokoll: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_GERMAN} "Persönliche Einstellungen, Serverkonten, Hörverlauf und Offline-Cache ebenfalls löschen?"
+LangString STR_UPDATING_TITLE ${LANG_GERMAN} "Aurora Music wird aktualisiert"
+LangString STR_UPDATING_BODY ${LANG_GERMAN} "Aurora Music wird aktualisiert und startet danach automatisch…"
 
 ; ---------- French (1036) ----------
 LangString STR_CAPTION ${LANG_FRENCH} "Aurora Music · Installation"
@@ -110,6 +118,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_FRENCH} "Aurora Music · Échec de la mis
 LangString STR_ERR_UPDATE_BODY ${LANG_FRENCH} "Impossible d'écrire les fichiers dans :$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVeuillez vérifier :$\r$\n1. Le dossier est accessible en écriture (pour Program Files, exécutez en tant qu'administrateur) ;$\r$\n2. Aurora Music est complètement fermé ;$\r$\n3. L'espace disque est suffisant.$\r$\n$\r$\nVotre installation et vos paramètres existants n'ont pas été modifiés.$\r$\nJournal : $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_FRENCH} "Impossible d'extraire les fichiers dans :$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVeuillez vérifier :$\r$\n1. Aurora Music est complètement fermé ;$\r$\n2. Le dossier est accessible en écriture ;$\r$\n3. L'espace disque est suffisant.$\r$\n$\r$\nRelancez l'installation ou choisissez un autre dossier. Vos paramètres n'ont pas été supprimés.$\r$\n$\r$\nJournal : $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_FRENCH} "Supprimer également les paramètres personnels, comptes serveur, historique d'écoute et cache hors ligne ?"
+LangString STR_UPDATING_TITLE ${LANG_FRENCH} "Mise à jour d'Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_FRENCH} "Mise à jour d'Aurora Music en cours, démarrage automatique à la fin…"
 
 ; ---------- Russian (1049) ----------
 LangString STR_CAPTION ${LANG_RUSSIAN} "Aurora Music · Установка"
@@ -132,6 +142,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_RUSSIAN} "Aurora Music · Ошибка о
 LangString STR_ERR_UPDATE_BODY ${LANG_RUSSIAN} "Не удалось записать файлы в:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nПроверьте:$\r$\n1. Права на запись в папку (для Program Files запустите от имени администратора);$\r$\n2. Aurora Music полностью закрыт;$\r$\n3. Достаточно свободного места на диске.$\r$\n$\r$\nТекущая установка и настройки сохранены.$\r$\nЖурнал: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_RUSSIAN} "Не удалось распаковать файлы в:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nПроверьте:$\r$\n1. Aurora Music полностью закрыт;$\r$\n2. Папка доступна для записи;$\r$\n3. Достаточно места на диске.$\r$\n$\r$\nЗапустите установщик снова или выберите другую папку. Настройки не удалены.$\r$\n$\r$\nЖурнал: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_RUSSIAN} "Также удалить личные настройки, учётные записи серверов, историю прослушиваний и офлайн-кэш?"
+LangString STR_UPDATING_TITLE ${LANG_RUSSIAN} "Обновление Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_RUSSIAN} "Идёт обновление Aurora Music — после завершения плеер запустится автоматически…"
 
 ; ---------- Spanish (1034) ----------
 LangString STR_CAPTION ${LANG_SPANISH} "Aurora Music · Instalación"
@@ -154,6 +166,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_SPANISH} "Aurora Music · Error de actual
 LangString STR_ERR_UPDATE_BODY ${LANG_SPANISH} "No se pudieron escribir archivos en:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nComprueba que:$\r$\n1. La carpeta tenga permisos de escritura (en Program Files, ejecuta como administrador);$\r$\n2. Aurora Music esté cerrado por completo;$\r$\n3. Haya suficiente espacio en disco.$\r$\n$\r$\nTu instalación actual y tu configuración siguen intactas.$\r$\nRegistro: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_SPANISH} "No se pudieron extraer los archivos en:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nComprueba que:$\r$\n1. Aurora Music esté cerrado por completo;$\r$\n2. La carpeta tenga permisos de escritura;$\r$\n3. Haya espacio suficiente en disco.$\r$\n$\r$\nEjecuta el instalador de nuevo o elige otra carpeta. Tu configuración no se ha borrado.$\r$\n$\r$\nRegistro: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_SPANISH} "¿Eliminar también la configuración personal, cuentas de servidor, historial de escucha y caché sin conexión?"
+LangString STR_UPDATING_TITLE ${LANG_SPANISH} "Actualizando Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_SPANISH} "Actualizando Aurora Music — se iniciará automáticamente al finalizar…"
 
 ; ---------- Portuguese (2070) ----------
 LangString STR_CAPTION ${LANG_PORTUGUESE} "Aurora Music · Instalação"
@@ -176,6 +190,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_PORTUGUESE} "Aurora Music · Falha na atu
 LangString STR_ERR_UPDATE_BODY ${LANG_PORTUGUESE} "Não foi possível gravar ficheiros em:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVerifique se:$\r$\n1. A pasta permite escrita (em Program Files, execute como administrador);$\r$\n2. O Aurora Music foi encerrado por completo;$\r$\n3. Existe espaço livre suficiente.$\r$\n$\r$\nA instalação existente e as definições não foram alteradas.$\r$\nRegisto: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_PORTUGUESE} "Não foi possível extrair os ficheiros para:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVerifique se:$\r$\n1. O Aurora Music foi encerrado por completo;$\r$\n2. A pasta permite escrita;$\r$\n3. Existe espaço livre suficiente.$\r$\n$\r$\nExecute o instalador novamente ou escolha outra pasta. As suas definições não foram eliminadas.$\r$\n$\r$\nRegisto: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_PORTUGUESE} "Eliminar também as definições pessoais, contas de servidor, histórico de audição e cache offline?"
+LangString STR_UPDATING_TITLE ${LANG_PORTUGUESE} "A atualizar o Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_PORTUGUESE} "A atualizar o Aurora Music — iniciará automaticamente ao concluir…"
 
 ; ---------- Portuguese BR (1046) ----------
 LangString STR_CAPTION ${LANG_PORTUGUESEBR} "Aurora Music · Instalação"
@@ -198,6 +214,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_PORTUGUESEBR} "Aurora Music · Falha na a
 LangString STR_ERR_UPDATE_BODY ${LANG_PORTUGUESEBR} "Não foi possível gravar arquivos em:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVerifique se:$\r$\n1. A pasta tem permissão de gravação (em Program Files, execute como administrador);$\r$\n2. O Aurora Music foi fechado completamente;$\r$\n3. Há espaço em disco suficiente.$\r$\n$\r$\nSua instalação e configurações atuais foram preservadas.$\r$\nLog: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_PORTUGUESEBR} "Não foi possível extrair os arquivos para:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVerifique se:$\r$\n1. O Aurora Music foi fechado completamente;$\r$\n2. A pasta tem permissão de gravação;$\r$\n3. Há espaço em disco suficiente.$\r$\n$\r$\nExecute o instalador novamente ou escolha outra pasta. Suas configurações não foram excluídas.$\r$\n$\r$\nLog: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_PORTUGUESEBR} "Excluir também as configurações pessoais, contas de servidor, histórico de reprodução e cache offline?"
+LangString STR_UPDATING_TITLE ${LANG_PORTUGUESEBR} "Atualizando o Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_PORTUGUESEBR} "Atualizando o Aurora Music — ele será iniciado automaticamente ao concluir…"
 
 ; ---------- Japanese (1041) ----------
 LangString STR_CAPTION ${LANG_JAPANESE} "Aurora Music · セットアップ"
@@ -220,6 +238,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_JAPANESE} "Aurora Music · 更新に失�
 LangString STR_ERR_UPDATE_BODY ${LANG_JAPANESE} "ファイルを書き込めませんでした：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n確認事項：$\r$\n1. フォルダーへの書き込み権限があること（Program Files の場合は管理者として実行してください）；$\r$\n2. Aurora Music が完全に終了していること；$\r$\n3. 十分なディスク空き容量があること。$\r$\n$\r$\n既存のインストールと設定は変更されていません。$\r$\n診断ログ：$logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_JAPANESE} "ファイルを展開できませんでした：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n確認事項：$\r$\n1. Aurora Music が完全に終了していること；$\r$\n2. フォルダーへの書き込み権限があること；$\r$\n3. 十分なディスク空き容量があること。$\r$\n$\r$\nインストーラーを再実行するか、別のフォルダーを選んでください。設定は削除されていません。$\r$\n$\r$\n診断ログ：$logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_JAPANESE} "個人設定、サーバーアカウント、再生履歴、オフラインキャッシュも同時に削除しますか？"
+LangString STR_UPDATING_TITLE ${LANG_JAPANESE} "Aurora Music を更新しています"
+LangString STR_UPDATING_BODY ${LANG_JAPANESE} "Aurora Music を更新中です。完了後に自動で起動します…"
 
 ; ---------- Korean (1042) ----------
 LangString STR_CAPTION ${LANG_KOREAN} "Aurora Music · 설치"
@@ -242,6 +262,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_KOREAN} "Aurora Music · 업데이트 실
 LangString STR_ERR_UPDATE_BODY ${LANG_KOREAN} "다음 위치에 파일을 쓸 수 없습니다:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n확인 사항:$\r$\n1. 폴더 쓰기 권한 확인 (Program Files에 설치된 경우 관리자 권한으로 실행);$\r$\n2. Aurora Music 완전 종료 여부;$\r$\n3. 충분한 디스크 공간.$\r$\n$\r$\n기존 설치와 설정은 변경되지 않았습니다.$\r$\n진단 로그: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_KOREAN} "다음 위치에 파일을 압축 해제할 수 없습니다:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n확인 사항:$\r$\n1. Aurora Music 완전 종료 여부;$\r$\n2. 폴더 쓰기 권한;$\r$\n3. 충분한 디스크 공간.$\r$\n$\r$\n설치 프로그램을 다시 실행하거나 다른 폴더를 선택하세요. 설정은 삭제되지 않았습니다.$\r$\n$\r$\n진단 로그: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_KOREAN} "개인 설정, 서버 계정, 재생 기록 및 오프라인 캐시도 함께 삭제하시겠습니까?"
+LangString STR_UPDATING_TITLE ${LANG_KOREAN} "Aurora Music 업데이트 중"
+LangString STR_UPDATING_BODY ${LANG_KOREAN} "Aurora Music을 업데이트하는 중입니다. 완료되면 자동으로 실행됩니다…"
 
 ; ---------- Dutch (1043) ----------
 LangString STR_CAPTION ${LANG_DUTCH} "Aurora Music · Installatie"
@@ -264,6 +286,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_DUTCH} "Aurora Music · Update mislukt"
 LangString STR_ERR_UPDATE_BODY ${LANG_DUTCH} "Bestanden konden niet worden geschreven naar:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nControleer:$\r$\n1. Schrijfrechten op de map (voer bij Program Files uit als administrator);$\r$\n2. Aurora Music is volledig afgesloten;$\r$\n3. Voldoende schijfruimte.$\r$\n$\r$\nBestaande installatie en instellingen zijn behouden.$\r$\nLogbestand: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_DUTCH} "Bestanden konden niet worden uitgepakt naar:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nControleer:$\r$\n1. Aurora Music is volledig afgesloten;$\r$\n2. Schrijfrechten op de map;$\r$\n3. Voldoende schijfruimte.$\r$\n$\r$\nStart de installatie opnieuw of kies een andere map. Uw instellingen zijn niet verwijderd.$\r$\n$\r$\nLogbestand: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_DUTCH} "Ook persoonlijke instellingen, serveraccounts, luistergeschiedenis en offline cache verwijderen?"
+LangString STR_UPDATING_TITLE ${LANG_DUTCH} "Aurora Music wordt bijgewerkt"
+LangString STR_UPDATING_BODY ${LANG_DUTCH} "Aurora Music wordt bijgewerkt en start daarna automatisch…"
 
 ; ---------- Italian (1040) ----------
 LangString STR_CAPTION ${LANG_ITALIAN} "Aurora Music · Installazione"
@@ -286,6 +310,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_ITALIAN} "Aurora Music · Aggiornamento n
 LangString STR_ERR_UPDATE_BODY ${LANG_ITALIAN} "Impossibile scrivere i file in:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVerifica che:$\r$\n1. La cartella sia scrivibile (in Program Files esegui come amministratore);$\r$\n2. Aurora Music sia chiuso del tutto;$\r$\n3. Ci sia spazio sufficiente su disco.$\r$\n$\r$\nInstallazione e impostazioni esistenti sono intatte.$\r$\nLog: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_ITALIAN} "Impossibile estrarre i file in:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nVerifica che:$\r$\n1. Aurora Music sia chiuso del tutto;$\r$\n2. La cartella sia scrivibile;$\r$\n3. Ci sia spazio sufficiente su disco.$\r$\n$\r$\nRiesegui il programma di installazione o scegli un'altra cartella. Le tue impostazioni non sono state eliminate.$\r$\n$\r$\nLog: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_ITALIAN} "Eliminare anche impostazioni personali, account server, cronologia di ascolto e cache offline?"
+LangString STR_UPDATING_TITLE ${LANG_ITALIAN} "Aggiornamento di Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_ITALIAN} "Aggiornamento di Aurora Music in corso — si avvierà automaticamente al termine…"
 
 ; ---------- Polish (1045) ----------
 LangString STR_CAPTION ${LANG_POLISH} "Aurora Music · Instalacja"
@@ -308,6 +334,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_POLISH} "Aurora Music · Błąd aktualiza
 LangString STR_ERR_UPDATE_BODY ${LANG_POLISH} "Nie można zapisać plików w:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nSprawdź, czy:$\r$\n1. Folder ma uprawnienia zapisu (w Program Files uruchom jako administrator);$\r$\n2. Aurora Music został całkowicie zamknięty;$\r$\n3. Na dysku jest wystarczająco miejsca.$\r$\n$\r$\nDotychczasowa instalacja i ustawienia nie zostały zmienione.$\r$\nDziennik: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_POLISH} "Nie można wypakować plików do:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nSprawdź, czy:$\r$\n1. Aurora Music został całkowicie zamknięty;$\r$\n2. Folder ma uprawnienia zapisu;$\r$\n3. Na dysku jest wystarczająco miejsca.$\r$\n$\r$\nUruchom instalator ponownie lub wybierz inny folder. Twoje ustawienia nie zostały usunięte.$\r$\n$\r$\nDziennik: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_POLISH} "Usunąć również ustawienia osobiste, konta serwerów, historię słuchania i pamięć podręczną offline?"
+LangString STR_UPDATING_TITLE ${LANG_POLISH} "Aktualizowanie Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_POLISH} "Trwa aktualizacja Aurora Music — uruchomi się automatycznie po zakończeniu…"
 
 ; ---------- Ukrainian (1058) ----------
 LangString STR_CAPTION ${LANG_UKRAINIAN} "Aurora Music · Встановлення"
@@ -330,6 +358,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_UKRAINIAN} "Aurora Music · Помилк�
 LangString STR_ERR_UPDATE_BODY ${LANG_UKRAINIAN} "Не вдалося записати файли до:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nПеревірте:$\r$\n1. Права запису в папку (у Program Files запустіть від імені адміністратора);$\r$\n2. Aurora Music повністю закрито;$\r$\n3. Достатньо вільного місця на диску.$\r$\n$\r$\nПоточну інсталяцію та налаштування збережено.$\r$\nЖурнал: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_UKRAINIAN} "Не вдалося розпакувати файли до:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nПеревірте:$\r$\n1. Aurora Music повністю закрито;$\r$\n2. Папка доступна для запису;$\r$\n3. Достатньо місця на диску.$\r$\n$\r$\nЗапустіть інсталятор знову або оберіть іншу папку. Налаштування не видалено.$\r$\n$\r$\nЖурнал: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_UKRAINIAN} "Також видалити особисті налаштування, облікові записи серверів, історію прослуховувань і офлайн-кеш?"
+LangString STR_UPDATING_TITLE ${LANG_UKRAINIAN} "Оновлення Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_UKRAINIAN} "Триває оновлення Aurora Music — після завершення плеєр запуститься автоматично…"
 
 ; ---------- Czech (1029) ----------
 LangString STR_CAPTION ${LANG_CZECH} "Aurora Music · Instalace"
@@ -352,6 +382,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_CZECH} "Aurora Music · Aktualizace selha
 LangString STR_ERR_UPDATE_BODY ${LANG_CZECH} "Soubory nelze zapsat do:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nZkontrolujte:$\r$\n1. Oprávnění k zápisu do složky (u Program Files spusťte jako správce);$\r$\n2. Aurora Music je zcela ukončen;$\r$\n3. Dostatek volného místa na disku.$\r$\n$\r$\nStávající instalace ani nastavení nebyly změněny.$\r$\nProtokol: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_CZECH} "Soubory nelze rozbalit do:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nZkontrolujte:$\r$\n1. Aurora Music je zcela ukončen;$\r$\n2. Oprávnění k zápisu do složky;$\r$\n3. Dostatek místa na disku.$\r$\n$\r$\nSpusťte instalátor znovu nebo vyberte jinou složku. Vaše nastavení nebylo smazáno.$\r$\n$\r$\nProtokol: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_CZECH} "Odstranit také osobní nastavení, účty serverů, historii poslechu a offline mezipaměť?"
+LangString STR_UPDATING_TITLE ${LANG_CZECH} "Aktualizace Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_CZECH} "Aktualizuje se Aurora Music — po dokončení se spustí automaticky…"
 
 ; ---------- Swedish (1053) ----------
 LangString STR_CAPTION ${LANG_SWEDISH} "Aurora Music · Installation"
@@ -374,6 +406,8 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_SWEDISH} "Aurora Music · Uppdateringen m
 LangString STR_ERR_UPDATE_BODY ${LANG_SWEDISH} "Det gick inte att skriva filer till:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nKontrollera att:$\r$\n1. Mappen är skrivbar (kör som administratör om den ligger i Program Files);$\r$\n2. Aurora Music har avslutats helt;$\r$\n3. Det finns tillräckligt med diskutrymme.$\r$\n$\r$\nDin befintliga installation och dina inställningar ändrades inte.$\r$\nLoggfil: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_SWEDISH} "Det gick inte att packa upp filer till:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nKontrollera att:$\r$\n1. Aurora Music har avslutats helt;$\r$\n2. Mappen är skrivbar;$\r$\n3. Det finns tillräckligt med diskutrymme.$\r$\n$\r$\nKör installationsprogrammet igen eller välj en annan mapp. Dina inställningar raderades inte.$\r$\n$\r$\nLoggfil: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_SWEDISH} "Vill du även ta bort personliga inställningar, serverkonton, lyssningshistorik och offline-cache?"
+LangString STR_UPDATING_TITLE ${LANG_SWEDISH} "Uppdaterar Aurora Music"
+LangString STR_UPDATING_BODY ${LANG_SWEDISH} "Uppdaterar Aurora Music — startar automatiskt när det är klart…"
 
 ; ---------- Hungarian (1038) ----------
 LangString STR_CAPTION ${LANG_HUNGARIAN} "Aurora Music · Telepítés"
@@ -396,3 +430,5 @@ LangString STR_ERR_UPDATE_TITLE ${LANG_HUNGARIAN} "Aurora Music · A frissítés
 LangString STR_ERR_UPDATE_BODY ${LANG_HUNGARIAN} "A fájlok írása sikertelen ide:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nKérjük ellenőrizze:$\r$\n1. A mappa írható (Program Files esetén futtassa rendszergazdaként);$\r$\n2. Az Aurora Music teljesen bezárult;$\r$\n3. Elegendő szabad lemezterület áll rendelkezésre.$\r$\n$\r$\nA meglévő telepítés és beállítások érintetlenek maradtak.$\r$\nNapló: $logfile"
 LangString STR_ERR_INSTALL_BODY ${LANG_HUNGARIAN} "A fájlok kibontása sikertelen ide:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nKérjük ellenőrizze:$\r$\n1. Az Aurora Music teljesen bezárult;$\r$\n2. A mappa írható;$\r$\n3. Elegendő szabad lemezterület áll rendelkezésre.$\r$\n$\r$\nFuttassa újra a telepítőt, vagy válasszon másik mappát. Beállításai nem törlődtek.$\r$\n$\r$\nNapló: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_HUNGARIAN} "Törli a személyes beállításokat, szerverfiókokat, lejátszási előzményeket és az offline gyorsítótárat is?"
+LangString STR_UPDATING_TITLE ${LANG_HUNGARIAN} "Az Aurora Music frissítése"
+LangString STR_UPDATING_BODY ${LANG_HUNGARIAN} "Az Aurora Music frissítése folyamatban — a végén automatikusan elindul…"
