@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Aurora.WinUI.Controls.WindowBrand"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Fixed window-shell brand: 16 DIP icon + 12.5 DIP name, compact horizontal row. -->
+    <StackPanel Orientation="Horizontal" Spacing="{StaticResource WindowBrandSpacing}"
+                Margin="{StaticResource WindowBrandMargin}" VerticalAlignment="Center"
+                Background="Transparent">
+        <Image x:Name="BrandIcon" Width="{StaticResource WindowBrandIconSize}"
+               Height="{StaticResource WindowBrandIconSize}" Stretch="Uniform"
+               VerticalAlignment="Center"
+               Source="ms-appx:///Assets/aurora.png" />
+        <TextBlock x:Name="BrandText" FontSize="{StaticResource WindowBrandFontSize}"
+                   FontWeight="Medium" VerticalAlignment="Center"
+                   Foreground="{StaticResource TextBrush}" MaxLines="1" />
+    </StackPanel>
+</UserControl>

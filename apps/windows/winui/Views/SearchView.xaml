@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Aurora.WinUI.Views.SearchView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Aurora.WinUI.Controls">
+    <Grid Style="{StaticResource PageLayoutStyle}" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <controls:PageHeader x:Name="Header" />
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Grid Width="420" Height="36" VerticalAlignment="Center">
+                <TextBox x:Name="QueryBox" Height="36" CornerRadius="8"
+                         Padding="12,6,38,6" VerticalContentAlignment="Center"
+                         PlaceholderText="搜索歌曲、专辑或艺术家"
+                         KeyDown="QueryBox_KeyDown"
+                         TextChanged="QueryBox_TextChanged" />
+                <Button x:Name="RecognizeButton" Click="Recognize_Click"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Width="30" Height="30" Margin="0,0,4,0" Padding="0"
+                        CornerRadius="6" Background="Transparent" BorderThickness="0"
+                        ToolTipService.ToolTip="听歌识曲（开发中）">
+                    <FontIcon Glyph="&#xE720;" FontSize="14" Foreground="{ThemeResource MutedBrush}" />
+                </Button>
+            </Grid>
+
+            <Button x:Name="SearchButton" Content="搜索" Click="Search_Click"
+                    Height="36" Padding="16,0" CornerRadius="8" BorderThickness="1"
+                    VerticalAlignment="Center" />
+
+            <Button x:Name="SourceButton" Height="36" Padding="12,0" CornerRadius="8"
+                    BorderThickness="1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock x:Name="SourceButtonText" Text="全部来源" VerticalAlignment="Center" />
+                    <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" Opacity="0.78" />
+                </StackPanel>
+            </Button>
+
+            <Button x:Name="SortButton" Height="36" Padding="12,0" CornerRadius="8"
+                    BorderThickness="1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE8CB;" FontSize="12" VerticalAlignment="Center" Opacity="0.82" />
+                    <TextBlock x:Name="SortButtonText" Text="默认排序" VerticalAlignment="Center" />
+                    <FontIcon Glyph="&#xE70D;" FontSize="10" VerticalAlignment="Center" Opacity="0.78" />
+                </StackPanel>
+            </Button>
+
+            <TextBlock x:Name="ResultCount" VerticalAlignment="Center" Margin="4,0,0,0"
+                       FontSize="12" Foreground="{StaticResource MutedBrush}" />
+
+            <StackPanel x:Name="SearchingStrip" Orientation="Horizontal" Spacing="6"
+                        VerticalAlignment="Center" Margin="6,0,0,0" Visibility="Collapsed">
+                <ProgressRing x:Name="InlineSearchRing" IsActive="False" Width="14" Height="14" />
+                <TextBlock x:Name="SearchingText" Text="正在搜索..." FontSize="12"
+                           Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+            </StackPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="4">
+            <Button x:Name="SongsTab" Content="歌曲" Click="SongsTab_Click" Style="{StaticResource SettingsTabButtonStyle}" />
+            <Button x:Name="AlbumsTab" Content="专辑" Click="AlbumsTab_Click" Style="{StaticResource SettingsTabButtonStyle}" />
+            <Button x:Name="ArtistsTab" Content="艺术家" Click="ArtistsTab_Click" Style="{StaticResource SettingsTabButtonStyle}" />
+            <Button x:Name="ClearHistoryButton" Content="清空搜索历史" Click="ClearHistory_Click"
+                    CornerRadius="8" Margin="12,0,0,0" Visibility="Collapsed" />
+        </StackPanel>
+
+        <Grid Grid.Row="3">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Fixed aligned header row for song search results -->
+            <Border x:Name="SongsHeaderRow"
+                    Grid.Row="0"
+                    Visibility="Collapsed"
+                    Margin="0,0,10,4"
+                    Padding="10,4,10,6"
+                    BorderThickness="0,0,0,1"
+                    BorderBrush="{StaticResource SongRowDividerBrush}">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="32" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="108" />
+                        <ColumnDefinition Width="104" />
+                        <ColumnDefinition Width="48" />
+                        <ColumnDefinition Width="56" />
+                        <ColumnDefinition Width="38" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="#" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource FaintBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HeaderSongText" Grid.Column="1" Text="歌曲" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Left" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HeaderQualityText" Grid.Column="2" Text="音质" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HeaderSourceText" Grid.Column="3" Text="来源" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HeaderFavoriteText" Grid.Column="4" Text="收藏" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HeaderDurationText" Grid.Column="5" Text="时长" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+            </Border>
+
+            <ScrollViewer x:Name="ResultsScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="0,0,10,0">
+                    <StackPanel x:Name="ResultsList" Spacing="2" />
+                    <StackPanel x:Name="FooterSearchingStrip" Orientation="Horizontal" Spacing="8"
+                                HorizontalAlignment="Center" Margin="0,12,0,16" Visibility="Collapsed">
+                        <ProgressRing x:Name="FooterSearchRing" IsActive="False" Width="15" Height="15" />
+                        <TextBlock x:Name="FooterSearchingText" Text="正在搜索..." FontSize="12"
+                                   Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+            <ProgressRing x:Name="LoadingRing" Grid.Row="1" IsActive="False" Width="34" Height="34"
+                          HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+            <TextBlock x:Name="HintText" Grid.Row="1" Text="输入关键词后按回车开始搜索" FontSize="13"
+                       Foreground="{StaticResource MutedBrush}" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"
+                       MaxWidth="460" />
+            <Border x:Name="ToastBanner" Grid.Row="1" Visibility="Collapsed"
+                    HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                    Margin="0,0,0,16" Padding="16,9" CornerRadius="10"
+                    BorderThickness="1" IsHitTestVisible="False">
+                <TextBlock x:Name="ToastText" FontSize="12.5" TextWrapping="Wrap" />
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -1,0 +1,24 @@
+services:
+  together-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: aurora-music/together-server:latest
+    container_name: aurora-together-server
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Container listens on 0.0.0.0:8787, bound strictly to host 127.0.0.1:8787 below.
+      TOGETHER_LISTEN_ADDR: 0.0.0.0:8787
+      GOMEMLIMIT: 40MiB
+      GOGC: "50"
+    ports:
+      - "127.0.0.1:8787:8787"
+    mem_limit: 64m
+    cpus: "0.50"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Aurora.WinUI.Controls.NavItem"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Button x:Name="RootButton" Style="{StaticResource NavButtonStyle}"
+            Height="{StaticResource NavRowHeight}" Width="Auto"
+            Margin="{StaticResource NavItemMargin}"
+            Padding="{StaticResource NavPadding}"
+            CornerRadius="{StaticResource NavCornerRadius}"
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+            Click="RootButton_Click">
+        <Grid x:Name="ContentGrid" ColumnSpacing="{StaticResource NavIconGap}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition x:Name="IconColumn" Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition x:Name="SuffixColumn" Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid x:Name="IconSlot" Grid.Column="0" Width="22" Height="22" VerticalAlignment="Center">
+                <Border x:Name="IconCircle" CornerRadius="11" Visibility="Collapsed" />
+                <ContentPresenter x:Name="CustomIconHost" Width="22" Height="22" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" />
+                <FontIcon x:Name="IconGlyph" FontSize="{StaticResource NavIconSize}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock x:Name="LabelText" Grid.Column="1" Style="{StaticResource NavigationTextStyle}" VerticalAlignment="Center" />
+            <StackPanel x:Name="SuffixPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <Ellipse x:Name="BadgeDot" Width="7" Height="7" Fill="#E53935" VerticalAlignment="Center" Visibility="Collapsed" />
+                <TextBlock x:Name="SuffixText" FontSize="10.5" VerticalAlignment="Center"
+                           Foreground="{StaticResource FaintBrush}" Visibility="Collapsed" />
+            </StackPanel>
+        </Grid>
+    </Button>
+</UserControl>

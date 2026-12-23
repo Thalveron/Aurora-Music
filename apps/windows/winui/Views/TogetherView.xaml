@@ -1,0 +1,452 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Aurora.WinUI.Views.TogetherView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Aurora.WinUI.Controls">
+    <Grid Style="{StaticResource PageLayoutStyle}" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Shared page header (Lobby uses right-side Server/Deploy button; Room hides Lobby button and shows Room header bar) -->
+        <controls:PageHeader x:Name="Header" />
+
+        <!-- ==================== LOBBY (UNJOINED) STATE ==================== -->
+        <ScrollViewer x:Name="LobbyScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Grid MaxWidth="920" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="0,12,0,20">
+                <StackPanel Spacing="22">
+                    <!-- Dual Atmospheric Poster Entrance Cards -->
+                    <Grid ColumnSpacing="22">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left Poster Card: Create Room -->
+                        <Border x:Name="CreatePosterCard" Grid.Column="0"
+                                MinHeight="340" CornerRadius="20" BorderThickness="0"
+                                PointerEntered="CreateCard_PointerEntered"
+                                PointerExited="CreateCard_PointerExited"
+                                PointerPressed="CreateCard_PointerPressed"
+                                PointerReleased="CreateCard_PointerReleased">
+                            <Grid>
+                                <!-- Fallback gradient underneath replaceable poster asset -->
+                                <Border>
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FF242958" Offset="0" />
+                                            <GradientStop Color="#FF7C487A" Offset="0.52" />
+                                            <GradientStop Color="#FF4D889D" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Image x:Name="CreateCardBgImage" Stretch="UniformToFill" />
+                                <!-- Readability gradient scrim (theme-independent crisp white contrast) -->
+                                <Border IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                            <GradientStop Color="#140D1229" Offset="0" />
+                                            <GradientStop Color="#5212162E" Offset="0.50" />
+                                            <GradientStop Color="#D6111428" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <!-- GPU-composited ambient aurora wave & glow layer (above scrim, below text) -->
+                                <Grid x:Name="CreateGlowLayer" IsHitTestVisible="False">
+                                    <Ellipse x:Name="CreateAuroraBlob1" Width="300" Height="300" Opacity="0.72"
+                                             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-55,-30,0">
+                                        <Ellipse.Fill>
+                                            <RadialGradientBrush>
+                                                <GradientStop Color="#D4FFA8D8" Offset="0" />
+                                                <GradientStop Color="#6ED678C4" Offset="0.45" />
+                                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                                            </RadialGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                    <Ellipse x:Name="CreateAuroraBlob2" Width="280" Height="280" Opacity="0.68"
+                                             HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-45,-40,0,0">
+                                        <Ellipse.Fill>
+                                            <RadialGradientBrush>
+                                                <GradientStop Color="#C482ECFF" Offset="0" />
+                                                <GradientStop Color="#5C58B8F0" Offset="0.48" />
+                                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                                            </RadialGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                </Grid>
+                                <!-- Hover soft sheen + luminous rim border (Composition visual initializes opacity to 0) -->
+                                <Border x:Name="CreateCardHoverOverlay" CornerRadius="20"
+                                        Background="#26FFFFFF" BorderBrush="#99F6D0FF" BorderThickness="1.5"
+                                        Opacity="1" IsHitTestVisible="False" />
+
+                                <Grid Padding="28,26,28,28">
+                                    <!-- Top-left frosted icon badge -->
+                                    <Border Width="44" Height="44" CornerRadius="22"
+                                            Background="#2EFFFFFF" BorderBrush="#40FFFFFF" BorderThickness="1"
+                                            HorizontalAlignment="Left" VerticalAlignment="Top">
+                                        <FontIcon Glyph="&#xE710;" FontSize="18" Foreground="#FFFFFFFF"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <!-- Bottom typography & glass capsule button -->
+                                    <StackPanel VerticalAlignment="Bottom" Spacing="8">
+                                        <TextBlock x:Name="CreateCardTitle" Text="创建房间"
+                                                   FontSize="26" FontWeight="Bold" Foreground="#FFFFFFFF" />
+                                        <TextBlock x:Name="CreateCardSubtitle" Text="创建私密空间，邀请好友同步听歌"
+                                                   FontSize="13.5" Foreground="#E0EEF4FF" TextWrapping="Wrap" />
+                                        <Button x:Name="CreateCardCtaButton" Content="立即创建" Click="CreateCardCta_Click"
+                                                CornerRadius="999" Padding="20,9" Margin="0,10,0,0"
+                                                HorizontalAlignment="Left" FontWeight="SemiBold"
+                                                Background="#36FFFFFF" BorderBrush="#52FFFFFF" BorderThickness="1"
+                                                Foreground="#FFFFFFFF" />
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Right Poster Card: Join Room -->
+                        <Border x:Name="JoinPosterCard" Grid.Column="1"
+                                MinHeight="340" CornerRadius="20" BorderThickness="0"
+                                PointerEntered="JoinCard_PointerEntered"
+                                PointerExited="JoinCard_PointerExited"
+                                PointerPressed="JoinCard_PointerPressed"
+                                PointerReleased="JoinCard_PointerReleased">
+                            <Grid>
+                                <!-- Fallback gradient underneath replaceable poster asset -->
+                                <Border>
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#FF113C4E" Offset="0" />
+                                            <GradientStop Color="#FF39447A" Offset="0.52" />
+                                            <GradientStop Color="#FF5A377D" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <Image x:Name="JoinCardBgImage" Stretch="UniformToFill" />
+                                <!-- Readability gradient scrim -->
+                                <Border IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                            <GradientStop Color="#140A1A26" Offset="0" />
+                                            <GradientStop Color="#520E1B2E" Offset="0.50" />
+                                            <GradientStop Color="#D60D1426" Offset="1" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                                <!-- GPU-composited concentric acoustic wave pulse layer (above scrim, below text) -->
+                                <Grid x:Name="JoinPulseLayer" IsHitTestVisible="False">
+                                    <Ellipse x:Name="JoinCoreGlow" Width="220" Height="220" Opacity="0.62"
+                                             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-10,20,0">
+                                        <Ellipse.Fill>
+                                            <RadialGradientBrush>
+                                                <GradientStop Color="#BE7EEEFF" Offset="0" />
+                                                <GradientStop Color="#568B6BFF" Offset="0.50" />
+                                                <GradientStop Color="#00FFFFFF" Offset="1" />
+                                            </RadialGradientBrush>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                    <Ellipse x:Name="JoinWaveRing1" Width="168" Height="168" Opacity="1"
+                                             Stroke="#E0A6F2FF" StrokeThickness="2.4" Fill="Transparent"
+                                             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,46,0" />
+                                    <Ellipse x:Name="JoinWaveRing2" Width="168" Height="168" Opacity="1"
+                                             Stroke="#D4D2B8FF" StrokeThickness="2.4" Fill="Transparent"
+                                             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,46,0" />
+                                    <Ellipse x:Name="JoinWaveRing3" Width="168" Height="168" Opacity="1"
+                                             Stroke="#CC84E8FF" StrokeThickness="2.2" Fill="Transparent"
+                                             HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,46,0" />
+                                </Grid>
+                                <!-- Hover soft sheen + luminous rim border (Composition visual initializes opacity to 0) -->
+                                <Border x:Name="JoinCardHoverOverlay" CornerRadius="20"
+                                        Background="#26FFFFFF" BorderBrush="#9996EBFF" BorderThickness="1.5"
+                                        Opacity="1" IsHitTestVisible="False" />
+
+                                <Grid Padding="28,26,28,28">
+                                    <!-- Top-left frosted icon badge -->
+                                    <Border Width="44" Height="44" CornerRadius="22"
+                                            Background="#2EFFFFFF" BorderBrush="#40FFFFFF" BorderThickness="1"
+                                            HorizontalAlignment="Left" VerticalAlignment="Top">
+                                        <FontIcon Glyph="&#xE71B;" FontSize="18" Foreground="#FFFFFFFF"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+
+                                    <!-- Bottom typography & glass capsule button -->
+                                    <StackPanel VerticalAlignment="Bottom" Spacing="8">
+                                        <TextBlock x:Name="JoinCardTitle" Text="加入房间"
+                                                   FontSize="26" FontWeight="Bold" Foreground="#FFFFFFFF" />
+                                        <TextBlock x:Name="JoinCardSubtitle" Text="输入邀请码、粘贴链接或发现附近"
+                                                   FontSize="13.5" Foreground="#E0EEF4FF" TextWrapping="Wrap" />
+                                        <Button x:Name="JoinCardCtaButton" Content="立即加入" Click="JoinCardCta_Click"
+                                                CornerRadius="999" Padding="20,9" Margin="0,10,0,0"
+                                                HorizontalAlignment="Left" FontWeight="SemiBold"
+                                                Background="#36FFFFFF" BorderBrush="#52FFFFFF" BorderThickness="1"
+                                                Foreground="#FFFFFFFF" />
+                                    </StackPanel>
+                                </Grid>
+                            </Grid>
+                        </Border>
+                    </Grid>
+
+                    <!-- Minimal Centered LAN Scan Capsule + Subtle Firewall Hint -->
+                    <StackPanel Spacing="8" HorizontalAlignment="Center">
+                        <Button x:Name="ScanLanPillButton" Click="ScanLanPill_Click"
+                                CornerRadius="999" Padding="18,8" BorderThickness="0"
+                                Background="{StaticResource FieldBrush}" Foreground="{StaticResource TextBrush}"
+                                HorizontalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <FontIcon x:Name="ScanLanPillIcon" Glyph="&#xE701;" FontSize="12.5"
+                                          Foreground="{StaticResource MutedBrush}" />
+                                <TextBlock x:Name="ScanLanPillText" Text="附近暂无房间 · 扫描局域网"
+                                           FontSize="12.5" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock x:Name="FirewallHintText"
+                                   Text="首次创建或扫描局域网房间时，可能触发 Windows 防火墙提示，请允许 OpenJDK 访问专用网络"
+                                   FontSize="12" Opacity="0.62" Foreground="{StaticResource MutedBrush}"
+                                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                        <TextBlock x:Name="LobbyStatusText" Visibility="Collapsed"
+                                   FontSize="12.5" Foreground="{StaticResource AccentBrush}"
+                                   HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- ==================== IN-ROOM DUAL-COLUMN STATE ==================== -->
+        <Grid x:Name="RoomRoot" Grid.Row="1" Visibility="Collapsed" RowSpacing="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Room Title & Actions Bar -->
+            <Grid Grid.Row="0" ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock x:Name="RoomNameText" FontSize="20" FontWeight="SemiBold"
+                               Foreground="{StaticResource HeadingBrush}" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" MaxLines="1" />
+                    <Border Background="{StaticResource FieldBrush}" CornerRadius="999" Padding="9,3" VerticalAlignment="Center">
+                        <TextBlock x:Name="RoomNetworkBadge" Text="局域网 + 公网" FontSize="11.5"
+                                   Foreground="{StaticResource TextBrush}" />
+                    </Border>
+                    <TextBlock x:Name="RoomStatusBanner" FontSize="12" Foreground="{StaticResource AccentBrush}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="CopyCodeButton" Click="CopyInviteCode_Click" CornerRadius="8" Padding="10,5" Visibility="Collapsed" />
+                    <Button x:Name="CopyLinkButton" Content="复制邀请链接" Click="CopyInviteLink_Click" CornerRadius="8" Padding="10,5" Visibility="Collapsed" />
+                    <Button x:Name="ResetInviteButton" Content="重置邀请" Click="ResetInvite_Click" CornerRadius="8" Padding="10,5" Visibility="Collapsed" />
+                    <Button x:Name="LeaveOrDissolveButton" Content="退出房间" Click="LeaveOrDissolve_Click" CornerRadius="8" Padding="10,5" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Main Dual-Column Area -->
+            <Grid Grid.Row="1" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.45*" />
+                    <ColumnDefinition Width="1*" MinWidth="300" MaxWidth="420" />
+                </Grid.ColumnDefinitions>
+
+                <!-- LEFT COLUMN: Current Playback + Segmented Tabs + Flat Queue / Radio List -->
+                <Grid Grid.Column="0" RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Compact Current Sync Playback Card -->
+                    <Border Grid.Row="0" Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
+                            CornerRadius="12" Padding="14">
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="56" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0" Width="56" Height="56" CornerRadius="8"
+                                    Background="{StaticResource FieldBrush}" VerticalAlignment="Center">
+                                <Grid>
+                                    <FontIcon Glyph="&#xE8D6;" FontSize="22" Foreground="{StaticResource MutedBrush}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <Image x:Name="CurrentCoverImage" Stretch="UniformToFill" />
+                                </Grid>
+                            </Border>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock x:Name="CurrentTrackTitle" Text="暂未开始播放" FontSize="15" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                    <Border x:Name="SyncBadgeBorder" Background="{StaticResource FieldBrush}"
+                                            CornerRadius="999" Padding="8,2" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SyncBadgeText" Text="已同步" FontSize="11"
+                                                   Foreground="{StaticResource OkBrush}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock x:Name="CurrentTrackArtist" FontSize="12.5" Foreground="{StaticResource MutedBrush}"
+                                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+                            </StackPanel>
+
+                            <StackPanel x:Name="PlaybackControlsPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <Button x:Name="PrevTrackButton" Click="PrevTrack_Click" CornerRadius="8" Padding="8,6">
+                                    <FontIcon Glyph="&#xE892;" FontSize="13" />
+                                </Button>
+                                <Button x:Name="PlayPauseButton" Click="PlayPause_Click" CornerRadius="8" Padding="10,6"
+                                        Background="{StaticResource AccentBrush}" Foreground="{StaticResource OnAccentBrush}" BorderThickness="0">
+                                    <FontIcon x:Name="PlayPauseIcon" Glyph="&#xE768;" FontSize="13" />
+                                </Button>
+                                <Button x:Name="NextTrackButton" Click="NextTrack_Click" CornerRadius="8" Padding="8,6">
+                                    <FontIcon Glyph="&#xE893;" FontSize="13" />
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Segmented Tabs + Add Track Button -->
+                    <Grid Grid.Row="1" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button x:Name="TabQueueButton" Content="待播队列" Click="TabQueue_Click" CornerRadius="8" Padding="12,5" />
+                            <Button x:Name="TabServerRadioButton" Content="服务器电台" Click="TabServerRadio_Click" CornerRadius="8" Padding="12,5" />
+                            <Button x:Name="TabPublicRadioButton" Content="网络电台" Click="TabPublicRadio_Click" CornerRadius="8" Padding="12,5" />
+                        </StackPanel>
+
+                        <Button x:Name="AddTrackButton" Grid.Column="1" Content="+ 添加歌曲" Click="AddTrack_Click"
+                                Background="{StaticResource AccentBrush}" Foreground="{StaticResource OnAccentBrush}"
+                                BorderThickness="0" CornerRadius="8" Padding="12,5" Visibility="Collapsed" />
+                    </Grid>
+
+                    <!-- Flat Content Area (Queue / Server Radio / Internet Radio) -->
+                    <Border Grid.Row="2" Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
+                            CornerRadius="12" Padding="12,8">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel Spacing="6">
+                                <StackPanel x:Name="QueueListPanel" Spacing="0" />
+                                <StackPanel x:Name="ServerRadioPanel" Spacing="6" Visibility="Collapsed" />
+                                <StackPanel x:Name="PublicRadioPanel" Spacing="8" Visibility="Collapsed">
+                                    <Grid x:Name="CustomRadioBar" ColumnSpacing="8" Margin="0,2,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="140" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox x:Name="CustomRadioTitleBox" Grid.Column="0" PlaceholderText="电台名称" CornerRadius="8" />
+                                        <TextBox x:Name="CustomRadioUrlBox" Grid.Column="1" PlaceholderText="公开电台 URL (https://...)" CornerRadius="8" />
+                                        <Button x:Name="CustomRadioPlayButton" Grid.Column="2" Content="切换" Click="SwitchCustomPublicRadio_Click" CornerRadius="8" Padding="12,6" />
+                                    </Grid>
+                                    <StackPanel x:Name="PublicRadioListPanel" Spacing="0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+
+                <!-- RIGHT COLUMN: Members + Permissions + Compact Reactions -->
+                <Grid Grid.Column="1" RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" MaxHeight="220" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Online Members Card -->
+                    <Border Grid.Row="0" Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
+                            CornerRadius="12" Padding="14,12">
+                        <Grid RowSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="MembersHeaderText" Grid.Row="0" Text="在线成员 (0)"
+                                       FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}" />
+                            <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="MembersListPanel" Spacing="6" />
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <!-- Permissions Card -->
+                    <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
+                            CornerRadius="12" Padding="14,12">
+                        <Grid RowSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <Grid Grid.Row="0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="PermissionsHeaderText" Text="权限管理"
+                                           FontSize="13.5" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                                           VerticalAlignment="Center" />
+                                <StackPanel x:Name="PresetButtonsPanel" Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <Button x:Name="PresetRadioButton" Content="电台模式" Click="ApplyRadioPreset_Click"
+                                            CornerRadius="6" Padding="8,3" FontSize="11.5" />
+                                    <Button x:Name="PresetPartyButton" Content="派对模式" Click="ApplyPartyPreset_Click"
+                                            CornerRadius="6" Padding="8,3" FontSize="11.5" />
+                                </StackPanel>
+                            </Grid>
+
+                            <StackPanel x:Name="PermTargetTabs" Grid.Row="1" Orientation="Horizontal" Spacing="6">
+                                <Button x:Name="PermMemberTabButton" Content="同服成员" Click="PermMemberTab_Click"
+                                        CornerRadius="6" Padding="10,3" FontSize="11.5" />
+                                <Button x:Name="PermGuestTabButton" Content="公网游客" Click="PermGuestTab_Click"
+                                        CornerRadius="6" Padding="10,3" FontSize="11.5" />
+                            </StackPanel>
+
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                                <StackPanel x:Name="PermissionsListPanel" Spacing="4" />
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+
+                    <!-- Compact Light Reactions Bar -->
+                    <Border Grid.Row="2" Background="{StaticResource CardBackgroundBrush}"
+                            BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
+                            CornerRadius="12" Padding="12,10">
+                        <StackPanel Spacing="6">
+                            <StackPanel x:Name="ReactionFeedPanel" Spacing="2" />
+                            <Grid ColumnSpacing="6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                                    <Button x:Name="ReactThumbButton" Content="👍" Click="QuickReact_Click" Tag="👍" Padding="6,4" CornerRadius="6" MinWidth="0" />
+                                    <Button x:Name="ReactHeartButton" Content="❤️" Click="QuickReact_Click" Tag="❤️" Padding="6,4" CornerRadius="6" MinWidth="0" />
+                                    <Button x:Name="ReactFireButton" Content="🔥" Click="QuickReact_Click" Tag="🔥" Padding="6,4" CornerRadius="6" MinWidth="0" />
+                                    <Button x:Name="ReactClapButton" Content="👏" Click="QuickReact_Click" Tag="👏" Padding="6,4" CornerRadius="6" MinWidth="0" />
+                                </StackPanel>
+                                <TextBox x:Name="ReactionInputBox" Grid.Column="1" PlaceholderText="发一条轻互动…"
+                                         CornerRadius="8" KeyDown="ReactionInput_KeyDown" MaxLength="32" />
+                                <Button x:Name="ReactionSendButton" Grid.Column="2" Content="发送" Click="SendReaction_Click"
+                                        CornerRadius="8" Padding="10,5" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

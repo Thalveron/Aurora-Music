@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "platform": "macos",
+  "enabled": false,
+  "status": "planned",
+  "version": "",
+  "releaseDate": "",
+  "releaseNotes": "",
+  "forceUpdate": false,
+  "minSupportedVersion": "",
+  "checkEndpoints": {
+    "primary": "https://raw.githubusercontent.com/Thalveron/Aurora-Music/main/updates/macos.json",
+    "accelerated": []
+  },
+  "signature": {
+    "algorithm": "Ed25519",
+    "keyId": "",
+    "value": "",
+    "required": false
+  },
+  "packages": {
+    "arm64": {
+      "enabled": false,
+      "installerType": "dmg",
+      "fileName": "",
+      "downloadUrl": "",
+      "fallbackUrls": [],
+      "acceleratedUrls": [],
+      "sizeBytes": 0,
+      "sha256": "",
+      "signature": ""
+    },
+    "x64": {
+      "enabled": false,
+      "installerType": "dmg",
+      "fileName": "",
+      "downloadUrl": "",
+      "fallbackUrls": [],
+      "acceleratedUrls": [],
+      "sizeBytes": 0,
+      "sha256": "",
+      "signature": ""
+    },
+    "universal": {
+      "enabled": false,
+      "installerType": "dmg",
+      "fileName": "",
+      "downloadUrl": "",
+      "fallbackUrls": [],
+      "acceleratedUrls": [],
+      "sizeBytes": 0,
+      "sha256": "",
+      "signature": ""
+    }
+  }
+}

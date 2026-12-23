@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Aurora.WinUI.Views.AmbientView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Aurora.WinUI.Controls">
+
+    <UserControl.Resources>
+        <!-- Mutable theme-synchronized brushes updated live in ApplyControlChromeTheme() -->
+        <SolidColorBrush x:Key="AmbientPillBg" Color="#100F172A" />
+        <SolidColorBrush x:Key="AmbientPillBgHover" Color="#1C0F172A" />
+        <SolidColorBrush x:Key="AmbientPillBgPressed" Color="#260F172A" />
+        <SolidColorBrush x:Key="AmbientPillBorder" Color="#1A0F172A" />
+        <SolidColorBrush x:Key="AmbientPillBorderHover" Color="#2E0F172A" />
+        <SolidColorBrush x:Key="AmbientPillFg" Color="#FF0F1E36" />
+
+        <Style x:Key="AmbientPillButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource AmbientPillBg}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AmbientPillBorder}" />
+            <Setter Property="Foreground" Value="{StaticResource AmbientPillFg}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="99" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="PillRoot"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="PillRoot.Background" Value="{StaticResource AmbientPillBgHover}" />
+                                            <Setter Target="PillRoot.BorderBrush" Value="{StaticResource AmbientPillBorderHover}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="PillRoot.Background" Value="{StaticResource AmbientPillBgPressed}" />
+                                            <Setter Target="PillRoot.BorderBrush" Value="{StaticResource AmbientPillBorderHover}" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="PillRoot.Opacity" Value="0.45" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <ContentPresenter Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Master toggle uses TemplateBinding on Hover/Pressed opacity so active Accent fill stays crisp -->
+        <Style x:Key="AmbientMasterPillButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{StaticResource AmbientPillBg}" />
+            <Setter Property="BorderBrush" Value="{StaticResource AmbientPillBorder}" />
+            <Setter Property="Foreground" Value="{StaticResource AmbientPillFg}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="99" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="MasterPillRoot"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="{TemplateBinding CornerRadius}"
+                                Padding="{TemplateBinding Padding}">
+                            <VisualStateManager.VisualStateGroups>
+                                <VisualStateGroup x:Name="CommonStates">
+                                    <VisualState x:Name="Normal" />
+                                    <VisualState x:Name="PointerOver">
+                                        <VisualState.Setters>
+                                            <Setter Target="MasterPillRoot.Opacity" Value="0.88" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Pressed">
+                                        <VisualState.Setters>
+                                            <Setter Target="MasterPillRoot.Opacity" Value="0.78" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                    <VisualState x:Name="Disabled">
+                                        <VisualState.Setters>
+                                            <Setter Target="MasterPillRoot.Opacity" Value="0.45" />
+                                        </VisualState.Setters>
+                                    </VisualState>
+                                </VisualStateGroup>
+                            </VisualStateManager.VisualStateGroups>
+                            <ContentPresenter Content="{TemplateBinding Content}"
+                                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              Foreground="{TemplateBinding Foreground}"
+                                              HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="AmbientScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="18" Padding="30,22,30,30" MaxWidth="1280" HorizontalAlignment="Stretch">
+            <controls:PageHeader x:Name="Header" />
+
+            <!-- Inline degraded-audio status banner (hidden unless audio device is unavailable) -->
+            <Border x:Name="AudioErrorBanner" Visibility="Collapsed" CornerRadius="12" Padding="14,10"
+                    BorderThickness="0">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE7BA;" FontSize="14" Foreground="{StaticResource MutedBrush}" />
+                    <TextBlock x:Name="AudioErrorText" FontSize="12.5" Foreground="{StaticResource MutedBrush}"
+                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <!-- Frameless Lightweight Top Controls (zero heavy container box) -->
+            <StackPanel Spacing="12" Margin="0,-2,0,2">
+                <!-- Row 1: Play All + Master Volume + Timer -->
+                <Grid ColumnSpacing="14">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button x:Name="MasterToggleBtn" Grid.Column="0" Padding="16,7"
+                            Style="{StaticResource AmbientMasterPillButtonStyle}"
+                            Click="MasterToggle_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon x:Name="MasterToggleIcon" Glyph="&#xE768;" FontSize="13" />
+                            <TextBlock x:Name="MasterToggleText" Text="播放全部" FontSize="13" FontWeight="SemiBold" />
+                        </StackPanel>
+                    </Button>
+
+                    <Grid Grid.Column="1" ColumnSpacing="10" VerticalAlignment="Center" MaxWidth="320" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="168" />
+                            <ColumnDefinition Width="38" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE767;" FontSize="12.5" Foreground="{StaticResource MutedBrush}" />
+                            <TextBlock x:Name="MasterVolumeLabel" Text="主音量" FontSize="12.5"
+                                       Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Slider x:Name="MasterVolumeSlider" Grid.Column="1" Minimum="0" Maximum="100"
+                                Style="{StaticResource SlimPlayerSliderStyle}"
+                                ValueChanged="MasterVolumeSlider_ValueChanged" />
+                        <TextBlock x:Name="MasterVolumeValue" Grid.Column="2" Text="72%" FontSize="12"
+                                   Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center"
+                                   TextAlignment="Right"
+                                   Typography.NumeralAlignment="Tabular" />
+                    </Grid>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock x:Name="TimerStatusText" Visibility="Collapsed" FontSize="12" FontWeight="SemiBold"
+                                   Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center"
+                                   Margin="4,0,2,0"
+                                   Typography.NumeralAlignment="Tabular" />
+
+                        <Button x:Name="TimerBtn" Padding="12,6"
+                                Style="{StaticResource AmbientPillButtonStyle}"
+                                Click="TimerBtn_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <FontIcon x:Name="TimerIcon" Glyph="&#xE708;" FontSize="13" />
+                                <TextBlock x:Name="TimerBtnText" Text="定时关闭" FontSize="12.5" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Row 2: 5 One-Click Quick Scene Pills -->
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <TextBlock x:Name="PresetsLabel" Text="快捷场景" FontSize="12"
+                               Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" Margin="2,0,4,0" />
+                    <Button x:Name="PresetRainyNightBtn" Padding="12,5"
+                            Style="{StaticResource AmbientPillButtonStyle}"
+                            Click="PresetRainyNight_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ContentPresenter x:Name="PresetRainyIconHost" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PresetRainyNightText" Text="专注雨夜" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="PresetSeasideBtn" Padding="12,5"
+                            Style="{StaticResource AmbientPillButtonStyle}"
+                            Click="PresetSeaside_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ContentPresenter x:Name="PresetSeasideIconHost" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PresetSeasideText" Text="海边放松" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="PresetQuietSleepBtn" Padding="12,5"
+                            Style="{StaticResource AmbientPillButtonStyle}"
+                            Click="PresetQuietSleep_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ContentPresenter x:Name="PresetSleepIconHost" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PresetQuietSleepText" Text="安静助眠" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="PresetForestStreamBtn" Padding="12,5"
+                            Style="{StaticResource AmbientPillButtonStyle}"
+                            Click="PresetForestStream_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ContentPresenter x:Name="PresetForestIconHost" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PresetForestStreamText" Text="林间溪畔" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="PresetCafeBtn" Padding="12,5"
+                            Style="{StaticResource AmbientPillButtonStyle}"
+                            Click="PresetCafe_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <ContentPresenter x:Name="PresetCafeIconHost" VerticalAlignment="Center" />
+                            <TextBlock x:Name="PresetCafeText" Text="咖啡馆午后" FontSize="12" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </StackPanel>
+
+            <!-- 10 Cinematic Low-Saturation Dark Poster Cards (responsive equal-height grid) -->
+            <Grid x:Name="CardsGrid" ColumnSpacing="14" RowSpacing="14" SizeChanged="CardsGrid_SizeChanged" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

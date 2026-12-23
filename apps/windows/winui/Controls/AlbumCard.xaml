@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Aurora.WinUI.Controls.AlbumCard"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:Aurora.WinUI.Controls">
+    <Button x:Name="Root" Background="Transparent" BorderThickness="0" Padding="0"
+            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Click="Root_Click">
+        <StackPanel x:Name="CardStack" Width="156" Spacing="5" HorizontalAlignment="Center">
+            <local:CoverFrame x:Name="Cover" Width="156" Height="156" CoverCornerRadius="12"
+                              PlaceholderSize="28" />
+            <TextBlock x:Name="TitleText" FontSize="13" FontWeight="SemiBold" MaxWidth="156"
+                       TextTrimming="CharacterEllipsis" MaxLines="1" />
+            <TextBlock x:Name="SubtitleText" FontSize="11.5" Foreground="{StaticResource MutedBrush}"
+                       MaxWidth="156" TextTrimming="CharacterEllipsis" MaxLines="1" />
+        </StackPanel>
+    </Button>
+</UserControl>

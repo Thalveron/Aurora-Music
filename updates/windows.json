@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "platform": "windows",
+  "enabled": true,
+  "status": "active",
+  "version": "0.5.8",
+  "releaseDate": "2026-12-23T12:42:27Z",
+  "releaseNotes": "Hardened public/LAN server streaming via loopback TLS proxy and header-based auth across Subsonic/Navidrome, Jellyfin, Emby, and Plex; added built-in Ambient soundscape mixer with custom overrides; unified recent playback history and multi-version quality memory; fixed European decimal-locale playback, WASAPI exclusive fallback deadlock, Listen Together LAN guest streaming, and async UI stability.",
+  "forceUpdate": false,
+  "minSupportedVersion": "",
+  "checkEndpoints": {
+    "primary": "https://raw.githubusercontent.com/Thalveron/Aurora-Music/main/updates/windows.json",
+    "accelerated": [
+      "https://gh-proxy.com/https://raw.githubusercontent.com/Thalveron/Aurora-Music/main/updates/windows.json"
+    ]
+  },
+  "signature": {
+    "algorithm": "Ed25519",
+    "keyId": "",
+    "value": "",
+    "required": false
+  },
+  "packages": {
+    "x64": {
+      "enabled": true,
+      "installerType": "nsis-setup-exe",
+      "fileName": "Aurora-Music-0.5.8-windows-x64-setup.exe",
+      "downloadUrl": "https://github.com/Thalveron/Aurora-Music/releases/download/v0.5.8/Aurora-Music-0.5.8-windows-x64-setup.exe",
+      "fallbackUrls": [],
+      "acceleratedUrls": [
+        "https://gh-proxy.com/https://github.com/Thalveron/Aurora-Music/releases/download/v0.5.8/Aurora-Music-0.5.8-windows-x64-setup.exe"
+      ],
+      "sizeBytes": 156455668,
+      "sha256": "9eff830a5fcdfef6bb499d95206609910ef50b525501cde9b4946d4859ab1379",
+      "signature": ""
+    },
+    "arm64": {
+      "enabled": false,
+      "installerType": "nsis-setup-exe",
+      "fileName": "",
+      "downloadUrl": "",
+      "fallbackUrls": [],
+      "acceleratedUrls": [],
+      "sizeBytes": 0,
+      "sha256": "",
+      "signature": ""
+    }
+  }
+}

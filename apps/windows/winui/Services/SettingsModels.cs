@@ -1,0 +1,400 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+
+namespace Aurora.WinUI.Services;
+
+public sealed class PlaybackSettingsDto
+{
+    public bool AutoNextOnError { get; init; }
+    public int Bitrate { get; init; }
+    public string Format { get; init; } = "opus";
+    public bool PlaybackCache { get; init; }
+    public int CacheLimitMb { get; init; }
+    public int CacheRetentionHours { get; init; }
+    public int ScrobblePercent { get; init; }
+    public string StatsSource { get; init; } = "merged";
+    public bool MergeVersions { get; init; }
+    public string VersionPreference { get; init; } = "highest";
+    public string LyricAlign { get; init; } = "CENTER";
+    public bool AutoScroll { get; init; }
+    public bool LyricWaveAnimation { get; init; } = true;
+    public bool OnlineLyrics { get; init; }
+    public bool OnlineArtwork { get; init; }
+    public int PlayerLyricFontSize { get; init; }
+    public int PlayerLyricSpacing { get; init; }
+    public int PlayerLyricSung { get; init; } = -1;
+    public int PlayerLyricUnsung { get; init; } = -1;
+    public bool PlayerLyricFollowCover { get; init; } = true;
+    public bool OverlayLyricFollowCover { get; init; } = true;
+    public string PlayerLyricStyle { get; init; } = "DEFAULT";
+    public int Sung { get; init; } = 0xFFFFFF;
+    public int Unsung { get; init; } = 0xA8B6C8;
+    public bool Overlay { get; init; }
+    public int OverlayFontSize { get; init; }
+    public string OverlayLyricsStyle { get; init; } = "TWO_LINES";
+    public float OverlayBackgroundOpacity { get; init; }
+    public float OverlayTextOpacity { get; init; }
+    public bool OverlayLocked { get; init; }
+    public int OverlayX { get; init; }
+    public int OverlayY { get; init; }
+    public string DownloadDir { get; init; } = "";
+    public string CacheDirectory { get; init; } = "";
+    public string EffectiveCacheDir { get; init; } = "";
+    public long CacheUsedBytes { get; init; }
+    public int CheckActiveSec { get; init; } = 3;
+    public int CheckIdleSec { get; init; } = 30;
+    public int CheckTraySec { get; init; } = 60;
+    public string TitleAlign { get; init; } = "LEFT";
+    public bool CloseToTray { get; init; }
+    public bool CrossfadeEnabled { get; init; }
+    public double CrossfadeSeconds { get; init; } = 1.5;
+    public bool GlobalCoverBackground { get; init; } = false;
+    public string ActiveAudioEngine { get; init; } = "LIBMPV";
+    public IReadOnlyList<LyricSourceDto> LyricSources { get; init; } = Array.Empty<LyricSourceDto>();
+    public MpvSettingsDto Mpv { get; init; } = new();
+    public IReadOnlyDictionary<string, string> Shortcuts { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyDictionary<string, string> DefaultShortcuts { get; init; } = new Dictionary<string, string>();
+
+    public static PlaybackSettingsDto From(JsonElement root) => new()
+    {
+        AutoNextOnError = Bool(root, "autoNextOnError"),
+        Bitrate = Int(root, "bitrate"),
+        Format = Text(root, "format"),
+        PlaybackCache = Bool(root, "playbackCache"),
+        CacheLimitMb = Int(root, "cacheLimitMb"),
+        CacheRetentionHours = Int(root, "cacheRetentionHours"),
+        ScrobblePercent = Int(root, "scrobblePercent"),
+        StatsSource = string.IsNullOrWhiteSpace(Text(root, "statsSource")) ? "merged" : Text(root, "statsSource"),
+        MergeVersions = Bool(root, "mergeVersions"),
+        VersionPreference = string.IsNullOrWhiteSpace(Text(root, "versionPreference")) ? "highest" : Text(root, "versionPreference"),
+        LyricAlign = Text(root, "lyricAlign"),
+        AutoScroll = Bool(root, "autoScroll"),
+        LyricWaveAnimation = BoolOrDefault(root, "lyricWaveAnimation", true),
+        OnlineLyrics = Bool(root, "onlineLyrics"),
+        OnlineArtwork = Bool(root, "onlineArtwork"),
+        PlayerLyricFontSize = Int(root, "playerLyricFontSize"),
+        PlayerLyricSpacing = Int(root, "playerLyricSpacing"),
+        PlayerLyricSung = Int(root, "playerLyricSung"),
+        PlayerLyricUnsung = Int(root, "playerLyricUnsung"),
+        PlayerLyricFollowCover = BoolOrDefault(root, "playerLyricFollowCover", true),
+        OverlayLyricFollowCover = BoolOrDefault(root, "overlayLyricFollowCover", true),
+        PlayerLyricStyle = Text(root, "playerLyricStyle").ToUpperInvariant() == "LUMINOUS" ? "LUMINOUS" : "DEFAULT",
+        Sung = Int(root, "sung"),
+        Unsung = Int(root, "unsung"),
+        Overlay = Bool(root, "overlay"),
+        OverlayFontSize = Int(root, "overlayFontSize"),
+        OverlayLyricsStyle = Text(root, "overlayLyricsStyle"),
+        OverlayBackgroundOpacity = Float(root, "overlayBackgroundOpacity"),
+        OverlayTextOpacity = Float(root, "overlayTextOpacity"),
+        OverlayLocked = Bool(root, "overlayLocked"),
+        OverlayX = Int(root, "overlayX"),
+        OverlayY = Int(root, "overlayY"),
+        DownloadDir = Text(root, "downloadDir"),
+        CacheDirectory = Text(root, "cacheDirectory"),
+        EffectiveCacheDir = Text(root, "effectiveCacheDir"),
+        CacheUsedBytes = root.TryGetProperty("cacheUsedBytes", out var cb) && cb.TryGetInt64(out var cbv) ? cbv : 0L,
+        CheckActiveSec = Int(root, "checkActiveSec"),
+        CheckIdleSec = Int(root, "checkIdleSec"),
+        CheckTraySec = Int(root, "checkTraySec"),
+        TitleAlign = Text(root, "titleAlign"),
+        CloseToTray = Bool(root, "closeToTray"),
+        CrossfadeEnabled = Bool(root, "crossfadeEnabled"),
+        CrossfadeSeconds = root.TryGetProperty("crossfadeSeconds", out var cf) && cf.ValueKind == JsonValueKind.Number && cf.TryGetDouble(out var cfv) ? cfv : 1.5,
+        GlobalCoverBackground = BoolOrDefault(root, "globalCoverBackground", false),
+        ActiveAudioEngine = Text(root, "activeAudioEngine"),
+        LyricSources = ReadLyricSources(root),
+        Mpv = MpvSettingsDto.From(root),
+        Shortcuts = ReadDictionary(root, "shortcuts"),
+        DefaultShortcuts = ReadDictionary(root, "defaultShortcuts"),
+    };
+
+    private static string Text(JsonElement e, string n) =>
+        e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static bool Bool(JsonElement e, string n) =>
+        e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
+    private static bool BoolOrDefault(JsonElement e, string n, bool fallback) =>
+        e.TryGetProperty(n, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
+            ? v.ValueKind == JsonValueKind.True
+            : fallback;
+    private static int Int(JsonElement e, string n) =>
+        e.TryGetProperty(n, out var v) && v.TryGetInt32(out var i) ? i : 0;
+    private static IReadOnlyDictionary<string, string> ReadDictionary(JsonElement e, string n)
+    {
+        var result = new Dictionary<string, string>();
+        if (e.TryGetProperty(n, out var value) && value.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var property in value.EnumerateObject())
+            {
+                result[property.Name] = property.Value.ValueKind == JsonValueKind.String
+                    ? property.Value.GetString() ?? ""
+                    : property.Value.ToString();
+            }
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<LyricSourceDto> ReadLyricSources(JsonElement root)
+    {
+        var result = new List<LyricSourceDto>();
+        if (!root.TryGetProperty("lyricSources", out var array) || array.ValueKind != JsonValueKind.Array)
+            return result;
+        foreach (var element in array.EnumerateArray())
+        {
+            result.Add(new LyricSourceDto
+            {
+                Id = Text(element, "id"),
+                Name = Text(element, "name"),
+                Url = Text(element, "url"),
+                Type = Text(element, "type"),
+                Enabled = Bool(element, "enabled"),
+                BuiltIn = Bool(element, "builtIn"),
+            });
+        }
+        return result;
+    }
+
+    private static float Float(JsonElement e, string n) =>
+        e.TryGetProperty(n, out var v) && v.TryGetSingle(out var f) ? f : 0;
+}
+
+public sealed class MpvSettingsDto
+{
+    public string OutputMode { get; init; } = "shared";
+    public string Device { get; init; } = "";
+    public string SampleRate { get; init; } = "auto";
+    public string AudioFormat { get; init; } = "auto";
+    public string Buffer { get; init; } = "balanced";
+    public bool Gapless { get; init; } = true;
+    public bool EqEnabled { get; init; }
+    public string EqPreset { get; init; } = "FLAT";
+    public double[] EqBands { get; init; } = new double[10];
+
+    public static MpvSettingsDto From(JsonElement root)
+    {
+        if (!root.TryGetProperty("mpv", out var mpv) || mpv.ValueKind != JsonValueKind.Object) return new();
+        var bands = new double[10];
+        if (mpv.TryGetProperty("eqBands", out var arr) && arr.ValueKind == JsonValueKind.Array)
+        {
+            var i = 0;
+            foreach (var el in arr.EnumerateArray())
+            {
+                if (i >= 10) break;
+                if (el.TryGetDouble(out var v) && !double.IsNaN(v) && !double.IsInfinity(v))
+                {
+                    bands[i] = Math.Clamp(v, -12.0, 12.0);
+                }
+                i++;
+            }
+        }
+        return new MpvSettingsDto
+        {
+            OutputMode = Text(mpv, "outputMode"),
+            Device = Text(mpv, "device"),
+            SampleRate = Text(mpv, "sampleRate"),
+            AudioFormat = Text(mpv, "audioFormat"),
+            Buffer = Text(mpv, "buffer"),
+            Gapless = Bool(mpv, "gapless"),
+            EqEnabled = Bool(mpv, "eqEnabled"),
+            EqPreset = string.IsNullOrWhiteSpace(Text(mpv, "eqPreset")) ? "FLAT" : Text(mpv, "eqPreset"),
+            EqBands = bands,
+        };
+    }
+
+    private static string Text(JsonElement e, string n) =>
+        e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
+    private static bool Bool(JsonElement e, string n) =>
+        e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.True;
+    private static bool BoolOrDefault(JsonElement e, string n, bool fallback) =>
+        e.TryGetProperty(n, out var v) && (v.ValueKind == JsonValueKind.True || v.ValueKind == JsonValueKind.False)
+            ? v.ValueKind == JsonValueKind.True
+            : fallback;
+}
+
+public sealed class LyricSourceDto
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Type { get; set; } = "LRCLIB";
+    public bool Enabled { get; set; } = true;
+    public bool BuiltIn { get; set; }
+}
+
+public sealed class UpdateCheckDto
+{
+    public string Kind { get; init; } = "";
+    public string Version { get; init; } = "";
+    public string Notes { get; init; } = "";
+    public string Page { get; init; } = "";
+    public string Error { get; init; } = "";
+    public string AssetUrl { get; init; } = "";
+    public string AssetName { get; init; } = "";
+    public string AssetSha256 { get; init; } = "";
+    public long AssetBytes { get; init; }
+    public string Route { get; init; } = "";
+}
+public sealed class AudioDeviceDto
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+}
+
+public sealed class AudioDevicesDto
+{
+    public IReadOnlyList<AudioDeviceDto> Mpv { get; init; } = Array.Empty<AudioDeviceDto>();
+
+    public static AudioDevicesDto From(JsonElement root) => new()
+    {
+        Mpv = ReadDevices(root, "mpv"),
+    };
+
+    private static IReadOnlyList<AudioDeviceDto> ReadDevices(JsonElement root, string name)
+    {
+        var result = new List<AudioDeviceDto>();
+        if (!root.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array) return result;
+        foreach (var item in array.EnumerateArray())
+        {
+            result.Add(new AudioDeviceDto
+            {
+                Id = item.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
+                Name = item.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "",
+            });
+        }
+        return result;
+    }
+
+}
+public sealed class DeviceAuthStartDto
+{
+    public string Code { get; init; } = "";
+    public string Host { get; init; } = "";
+    public int Port { get; init; }
+    public string Invite { get; init; } = "";
+}
+
+public sealed class PendingPairingDto
+{
+    public string Sas { get; init; } = "";
+    public string Source { get; init; } = "";
+    public bool RequiresPassword { get; init; }
+    public IReadOnlyList<string> Accounts { get; init; } = Array.Empty<string>();
+}
+
+public sealed class LostSongDto
+{
+    public string Key { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Artist { get; init; } = "";
+}
+
+public sealed class LostSongsDto
+{
+    public IReadOnlyList<LostSongDto> Missing { get; init; } = Array.Empty<LostSongDto>();
+    public IReadOnlyList<LostSongDto> Inaccessible { get; init; } = Array.Empty<LostSongDto>();
+
+    public static LostSongsDto From(JsonElement root) => new()
+    {
+        Missing = Read(root, "missing"),
+        Inaccessible = Read(root, "inaccessible"),
+    };
+
+    private static IReadOnlyList<LostSongDto> Read(JsonElement root, string name)
+    {
+        var result = new List<LostSongDto>();
+        if (!root.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array) return result;
+        foreach (var item in array.EnumerateArray())
+        {
+            result.Add(new LostSongDto
+            {
+                Key = item.TryGetProperty("key", out var key) ? key.GetString() ?? "" : "",
+                Title = item.TryGetProperty("title", out var title) ? title.GetString() ?? "" : "",
+                Artist = item.TryGetProperty("artist", out var artist) ? artist.GetString() ?? "" : "",
+            });
+        }
+        return result;
+    }
+}
+public sealed class UploadTaskDto
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public string Status { get; init; } = "";
+    public long Sent { get; init; }
+    public long Size { get; init; }
+    public double Speed { get; init; }
+    public string Error { get; init; } = "";
+    public string ServerLabel { get; init; } = "";
+    public string AccountLabel { get; init; } = "";
+    public string RemoteDir { get; init; } = "";
+    public string Kind { get; init; } = "";
+    public string RouteLabel { get; init; } = "";
+}
+public sealed class UploadConfigDto
+{
+    public string Kind { get; init; } = "webdav";
+    public string Url { get; init; } = "";
+    public string LanUrl { get; init; } = "";
+    public string WanUrl { get; init; } = "";
+    public string LanHost { get; init; } = "";
+    public string Host { get; init; } = "";
+    public int Port { get; init; }
+    public string Share { get; init; } = "";
+    public string Domain { get; init; } = "";
+    public string User { get; init; } = "";
+    public string BasePath { get; init; } = "/";
+    public bool HasPassword { get; init; }
+    public bool Configured { get; init; }
+}
+public sealed class UploadConfigTestDto
+{
+    public bool Ok { get; init; }
+    public string RouteLabel { get; init; } = "";
+    public string Endpoint { get; init; } = "";
+    public string Warning { get; init; } = "";
+    public string Error { get; init; } = "";
+}
+public sealed class OpenSubsonicExtensionDto
+{
+    public string Name { get; init; } = "";
+    public IReadOnlyList<int> Versions { get; init; } = Array.Empty<int>();
+    public string VersionsText
+    {
+        get
+        {
+            if (Versions.Count == 0) return "";
+            var parts = new string[Versions.Count];
+            for (var i = 0; i < Versions.Count; i++) parts[i] = $"v{Versions[i]}";
+            return string.Join(", ", parts);
+        }
+    }
+}
+
+public sealed class ServerDetailsDto
+{
+    public string Key { get; init; } = "";
+    public string Address { get; init; } = "";
+    public string PublicAddress { get; init; } = "";
+    public string User { get; init; } = "";
+    public string Protocol { get; init; } = "";
+    public string ServerType { get; init; } = "";
+    public string ServerVersion { get; init; } = "";
+    public string ApiVersion { get; init; } = "";
+    public bool OpenSubsonic { get; init; }
+    public IReadOnlyList<OpenSubsonicExtensionDto> OpenSubsonicExtensions { get; init; } = Array.Empty<OpenSubsonicExtensionDto>();
+    public string Note { get; init; } = "";
+    public string Status { get; init; } = "";
+    public string Error { get; init; } = "";
+    public long LatencyMs { get; init; } = -1;
+    public int SongCount { get; init; }
+    public int AlbumCount { get; init; }
+}
+
+public sealed class ArtistInfoDto
+{
+    public string Biography { get; init; } = "";
+    public string ImageUrl { get; init; } = "";
+    public string MediumImageUrl { get; init; } = "";
+    public string LargeImageUrl { get; init; } = "";
+    public IReadOnlyList<string> SimilarArtists { get; init; } = Array.Empty<string>();
+}

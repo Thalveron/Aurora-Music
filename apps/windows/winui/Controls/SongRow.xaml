@@ -1,0 +1,240 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Aurora.WinUI.Controls.SongRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid x:Name="RootGrid">
+        <!-- Compact mode used by Queue, Search, Album and NowPlaying views -->
+        <Grid x:Name="CompactRoot">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Button x:Name="RowButton" Height="44" HorizontalAlignment="Stretch"
+                    Style="{StaticResource SoftRowButtonStyle}"
+                    FocusVisualPrimaryThickness="0" FocusVisualSecondaryThickness="0"
+                    HorizontalContentAlignment="Stretch" CornerRadius="8"
+                    Background="Transparent" BorderThickness="0" Padding="10,0"
+                    Click="RowButton_Click">
+                <Grid>
+                    <Border x:Name="CompactLocatePulseOverlay" CornerRadius="8" Margin="-10,0,-10,0"
+                            Background="{StaticResource PlayingRowPulseBrush}"
+                            Opacity="0" IsHitTestVisible="False" />
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="IndexText" FontSize="12" Foreground="{StaticResource FaintBrush}"
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                    <Border x:Name="CoverHost" Grid.Column="1" Width="34" Height="34" CornerRadius="6"
+                            Background="{StaticResource HoverBrush}" VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                        <Grid>
+                            <FontIcon x:Name="CoverPlaceholder" Glyph="&#xE8D6;" FontSize="14"
+                                      Foreground="{StaticResource FaintBrush}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Image x:Name="CoverImage" Stretch="UniformToFill" />
+                            <Border x:Name="CompactSpectrumOverlay" Background="#6B000000" CornerRadius="6"
+                                    Visibility="Collapsed" IsHitTestVisible="False">
+                                <StackPanel Orientation="Horizontal" Spacing="2" Height="14"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Border x:Name="CompactBar1" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                    <Border x:Name="CompactBar2" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                    <Border x:Name="CompactBar3" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                    <Border x:Name="CompactBar4" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock x:Name="TitleText" FontSize="13" MaxWidth="420"
+                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock x:Name="ArtistText" FontSize="12" Foreground="{StaticResource MutedBrush}"
+                                   MaxWidth="260" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    </StackPanel>
+                    <Border x:Name="FormatBadge" Grid.Column="3" CornerRadius="5" Padding="6,2"
+                            BorderThickness="1" BorderBrush="Transparent" MaxWidth="116"
+                            Background="{StaticResource HoverBrush}" VerticalAlignment="Center"
+                            Visibility="Collapsed">
+                        <TextBlock x:Name="FormatText" FontSize="10.5" FontWeight="SemiBold"
+                                   TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                   Foreground="{StaticResource MutedBrush}" />
+                    </Border>
+                    <TextBlock x:Name="PlayCountText" Grid.Column="4" FontSize="11.5" MinWidth="46"
+                               TextAlignment="Right" Foreground="{StaticResource MutedBrush}"
+                               VerticalAlignment="Center" Visibility="Collapsed"
+                               Typography.NumeralAlignment="Tabular" />
+                    <TextBlock x:Name="DurationText" Grid.Column="5" FontSize="11.5" MinWidth="40"
+                               TextAlignment="Right" Foreground="{StaticResource FaintBrush}"
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                </Grid>
+                </Grid>
+            </Button>
+            <Button x:Name="FavoriteButton" Grid.Column="1" Width="34" Height="34" Padding="0"
+                    CornerRadius="8" Background="Transparent" BorderThickness="0"
+                    VerticalAlignment="Center" Margin="2,0,4,0" Visibility="Collapsed"
+                    Click="FavoriteButton_Click" ToolTipService.ToolTip="收藏 / 取消收藏">
+                <FontIcon x:Name="FavoriteIcon" Glyph="&#xEB51;" FontSize="14"
+                          Foreground="{StaticResource MutedBrush}" />
+            </Button>
+        </Grid>
+
+        <!-- Aligned 8-column table row used by CollectionView -->
+        <Border x:Name="TableRowRoot" Height="48" CornerRadius="8" Padding="10,0"
+                Background="Transparent" Visibility="Collapsed"
+                PointerEntered="TableRowRoot_PointerEntered"
+                PointerExited="TableRowRoot_PointerExited"
+                PointerPressed="TableRowRoot_PointerPressed"
+                PointerReleased="TableRowRoot_PointerReleased"
+                Tapped="TableRowRoot_Tapped">
+            <Grid>
+                <Border x:Name="TableLocatePulseOverlay" CornerRadius="8" Margin="-10,0,-10,0"
+                        Background="{StaticResource PlayingRowPulseBrush}"
+                        Opacity="0" IsHitTestVisible="False" />
+                <Border x:Name="TableDropIndicatorTop" Height="2" CornerRadius="1"
+                        VerticalAlignment="Top" Margin="2,0,2,0"
+                        Background="{StaticResource AccentBrush}" IsHitTestVisible="False"
+                        Visibility="Collapsed" />
+                <Border x:Name="TableDropIndicatorBottom" Height="2" CornerRadius="1"
+                        VerticalAlignment="Bottom" Margin="2,0,2,0"
+                        Background="{StaticResource AccentBrush}" IsHitTestVisible="False"
+                        Visibility="Collapsed" />
+                <Grid x:Name="TableGrid">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="40" />
+                    <ColumnDefinition Width="2.5*" />
+                    <ColumnDefinition Width="1.25*" />
+                    <ColumnDefinition Width="1.35*" />
+                    <ColumnDefinition Width="108" />
+                    <ColumnDefinition Width="88" />
+                    <ColumnDefinition Width="64" />
+                    <ColumnDefinition Width="48" />
+                </Grid.ColumnDefinitions>
+
+                <!-- 0: optional 6-dot drag grip + # or multi-select checkbox -->
+                <Grid Grid.Column="0" VerticalAlignment="Center">
+                    <Grid x:Name="TableDragGrip" Width="10" Height="16"
+                          HorizontalAlignment="Left" VerticalAlignment="Center"
+                          Margin="-4,0,0,0" Opacity="0.26" IsHitTestVisible="False"
+                          Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse Grid.Row="0" Grid.Column="0" Width="2.2" Height="2.2" Fill="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Ellipse Grid.Row="0" Grid.Column="1" Width="2.2" Height="2.2" Fill="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Ellipse Grid.Row="1" Grid.Column="0" Width="2.2" Height="2.2" Fill="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Ellipse Grid.Row="1" Grid.Column="1" Width="2.2" Height="2.2" Fill="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Ellipse Grid.Row="2" Grid.Column="0" Width="2.2" Height="2.2" Fill="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Ellipse Grid.Row="2" Grid.Column="1" Width="2.2" Height="2.2" Fill="{StaticResource MutedBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock x:Name="TableIndexText" FontSize="12"
+                               Foreground="{StaticResource MutedBrush}" TextAlignment="Right"
+                               VerticalAlignment="Center" Padding="0,0,12,0"
+                               Typography.NumeralAlignment="Tabular" />
+                    <CheckBox x:Name="TableSelectCheck" Visibility="Collapsed"
+                              MinWidth="0" Padding="0" Margin="0"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              Click="TableSelectCheck_Click"
+                              Tapped="TableSelectCheck_Tapped" />
+                </Grid>
+
+                <!-- 1: 歌名 (封面缩略图 + 歌名) -->
+                <Grid Grid.Column="1" Padding="0,0,12,0" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="TableCoverHost" Width="34" Height="34" CornerRadius="6"
+                            Background="{StaticResource HoverBrush}" Margin="0,0,10,0"
+                            VerticalAlignment="Center">
+                        <Grid>
+                            <FontIcon x:Name="TableCoverPlaceholder" Glyph="&#xE8D6;" FontSize="14"
+                                      Foreground="{StaticResource FaintBrush}"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Image x:Name="TableCoverImage" Stretch="UniformToFill" />
+                            <Border x:Name="TableSpectrumOverlay" Background="#6B000000" CornerRadius="6"
+                                    Visibility="Collapsed" IsHitTestVisible="False">
+                                <StackPanel Orientation="Horizontal" Spacing="2" Height="14"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <Border x:Name="TableBar1" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                    <Border x:Name="TableBar2" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                    <Border x:Name="TableBar3" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                    <Border x:Name="TableBar4" Width="2.5" Height="14" CornerRadius="1.25" Background="#F2FFFFFF" VerticalAlignment="Bottom" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </Border>
+                    <TextBlock x:Name="TableTitleText" Grid.Column="1" FontSize="13"
+                               Foreground="{StaticResource TextBrush}"
+                               TextTrimming="CharacterEllipsis" MaxLines="1"
+                               VerticalAlignment="Center" />
+                </Grid>
+
+                <!-- 2: 艺人 -->
+                <TextBlock x:Name="TableArtistText" Grid.Column="2" FontSize="12.5"
+                           Foreground="{StaticResource MutedBrush}"
+                           TextTrimming="CharacterEllipsis" MaxLines="1"
+                           VerticalAlignment="Center" Padding="0,0,12,0" />
+
+                <!-- 3: 专辑 -->
+                <TextBlock x:Name="TableAlbumText" Grid.Column="3" FontSize="12.5"
+                           Foreground="{StaticResource MutedBrush}"
+                           TextTrimming="CharacterEllipsis" MaxLines="1"
+                           VerticalAlignment="Center" Padding="0,0,12,0" />
+
+                <!-- 4: 格式 -->
+                <Grid x:Name="TableFormatCell" Grid.Column="4" HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+                    <Border x:Name="TableFormatBadge" CornerRadius="5" Padding="6,2"
+                            BorderThickness="1" BorderBrush="Transparent" MaxWidth="104"
+                            Background="{StaticResource HoverBrush}" Visibility="Collapsed">
+                        <TextBlock x:Name="TableFormatText" FontSize="10.5" FontWeight="SemiBold"
+                                   TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis"
+                                   Foreground="{StaticResource MutedBrush}" />
+                    </Border>
+                </Grid>
+
+                <!-- 5: 播放次数 -->
+                <TextBlock x:Name="TablePlayCountText" Grid.Column="5" FontSize="12"
+                           Foreground="{StaticResource MutedBrush}" TextAlignment="Right"
+                           VerticalAlignment="Center" Padding="0,0,10,0"
+                           Typography.NumeralAlignment="Tabular" />
+
+                <!-- 6: 时长 -->
+                <TextBlock x:Name="TableDurationText" Grid.Column="6" FontSize="12"
+                           Foreground="{StaticResource MutedBrush}" TextAlignment="Right"
+                           VerticalAlignment="Center" Padding="0,0,8,0"
+                           Typography.NumeralAlignment="Tabular" />
+
+                <!-- 7: 收藏 -->
+                <Grid x:Name="TableFavoriteCell" Grid.Column="7" HorizontalAlignment="Center"
+                      VerticalAlignment="Center">
+                    <Button x:Name="TableFavoriteButton" Width="32" Height="32" Padding="0"
+                            CornerRadius="8" Background="Transparent" BorderThickness="0"
+                            Click="FavoriteButton_Click" Tapped="TableFavoriteButton_Tapped"
+                            ToolTipService.ToolTip="收藏 / 取消收藏">
+                        <FontIcon x:Name="TableFavoriteIcon" Glyph="&#xEB51;" FontSize="14"
+                                  Foreground="{StaticResource MutedBrush}" />
+                    </Button>
+                </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- Subtle inset 1px bottom hairline (collapsed by default to keep song lists clean) -->
+        <Border x:Name="RowDivider" Height="1" VerticalAlignment="Bottom"
+                Margin="14,0,14,0" Background="{StaticResource SongRowDividerBrush}"
+                Visibility="Collapsed" IsHitTestVisible="False" />
+    </Grid>
+</UserControl>

@@ -1,0 +1,344 @@
+<UserControl
+    x:Class="Aurora.WinUI.Views.NowPlayingView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Aurora.WinUI.Controls">
+    <Grid x:Name="Stage" Background="Transparent" RequestedTheme="Dark" UseLayoutRounding="True" SizeChanged="Stage_SizeChanged"
+          PointerEntered="Stage_PointerEntered"
+          PointerExited="Stage_PointerExited">
+        <!-- Full-bleed float32 dithered ambient backdrop (zero 8-bit diagonal banding; Margin="-1" eliminates DPI seams) -->
+        <Grid x:Name="AmbientBackdrop" Margin="-1" IsHitTestVisible="False">
+            <Image x:Name="DitheredBackdropImage" Stretch="Fill" IsHitTestVisible="False" />
+        </Grid>
+
+        <!-- Main vertical layout: quiet top chrome, generous 2-column stage, integrated transparent bottom bar -->
+        <Grid x:Name="MainChromeGrid">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Top subtle controls -->
+            <Grid x:Name="TopBar" Grid.Row="0" Padding="24,14,24,0" ColumnSpacing="10">
+                <Grid.OpacityTransition>
+                    <ScalarTransition Duration="0:0:0.32" />
+                </Grid.OpacityTransition>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Collapse chevron button shown in Full-Window mode -->
+                <Button x:Name="CollapseBackButton" Grid.Column="0" Visibility="Collapsed" Click="CollapseBack_Click"
+                        Width="36" Height="36" Padding="0" CornerRadius="18"
+                        Background="#18FFFFFF" BorderThickness="0"
+                        ToolTipService.ToolTip="收起并返回 (Esc)">
+                    <FontIcon x:Name="CollapseBackIcon" Glyph="&#xE70D;" FontSize="14" Foreground="#EBFFFFFF" />
+                </Button>
+
+                <!-- Quiet top-right utility pills: [Desktop Lyrics] [Online Match] [⋮ More] [↗ Full Window] -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button x:Name="DesktopLyricsButton" Click="DesktopLyrics_Click"
+                            Width="34" Height="34" Padding="0" CornerRadius="17" BorderThickness="1"
+                            Background="#14FFFFFF" BorderBrush="#22FFFFFF" Foreground="#D6FFFFFF"
+                            ToolTipService.ToolTip="开启桌面歌词">
+                        <Border x:Name="DesktopLyricsBadge" Width="17" Height="17" CornerRadius="4"
+                                BorderThickness="1.35" BorderBrush="#99FFFFFF" Background="Transparent"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock x:Name="DesktopLyricsGlyph" Text="词" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="#C4FFFFFF" LineHeight="12" LineStackingStrategy="BlockLineHeight"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       TextAlignment="Center" Margin="0,0,0,0.5" />
+                        </Border>
+                    </Button>
+                    <Button x:Name="OnlineButton" Click="Online_Click" IsEnabled="False"
+                            Width="34" Height="34" Padding="0" CornerRadius="17" BorderThickness="1"
+                            Background="#14FFFFFF" BorderBrush="#22FFFFFF" Foreground="#D6FFFFFF"
+                            ToolTipService.ToolTip="在线匹配歌词">
+                        <FontIcon x:Name="OnlineIcon" Glyph="&#xE8D2;" FontSize="15" Foreground="#C4FFFFFF" />
+                    </Button>
+                    <Button x:Name="TopShareButton" Click="Share_Click" IsEnabled="False"
+                            Width="34" Height="34" Padding="0" CornerRadius="17" BorderThickness="1"
+                            Background="#14FFFFFF" BorderBrush="#22FFFFFF" Foreground="#D6FFFFFF"
+                            ToolTipService.ToolTip="分享">
+                        <FontIcon x:Name="TopShareIcon" Glyph="&#xE72D;" FontSize="14" Foreground="#C4FFFFFF" />
+                    </Button>
+                    <Button x:Name="TopMoreButton" Click="TopMore_Click"
+                            Width="34" Height="34" Padding="0" CornerRadius="17" BorderThickness="1"
+                            Background="#14FFFFFF" BorderBrush="#22FFFFFF" Foreground="#E6FFFFFF"
+                            ToolTipService.ToolTip="更多操作">
+                        <FontIcon x:Name="TopMoreIcon" Glyph="&#xE712;" FontSize="14.5" Foreground="#E6FFFFFF"
+                                  RenderTransformOrigin="0.5,0.5">
+                            <FontIcon.RenderTransform>
+                                <RotateTransform Angle="90" />
+                            </FontIcon.RenderTransform>
+                        </FontIcon>
+                    </Button>
+                    <Button x:Name="ExpandButton" Click="Expand_Click"
+                            Width="34" Height="34" Padding="0" CornerRadius="17" BorderThickness="1"
+                            Background="#14FFFFFF" BorderBrush="#22FFFFFF" Foreground="#E6FFFFFF"
+                            ToolTipService.ToolTip="全窗口播放">
+                        <FontIcon x:Name="ExpandIcon" Glyph="&#xE740;" FontSize="13.5" Foreground="#E6FFFFFF" />
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Symmetrically centered 2-column stage: Left big cover, Right strictly left-aligned title + lyrics -->
+            <Grid x:Name="Body" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                  Padding="48,8,48,8" ColumnSpacing="80">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Left column: Large rounded square cover with soft diffused ambient shadow -->
+                <Grid Grid.Column="0" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse x:Name="CoverAmbientHalo" Width="430" Height="430" IsHitTestVisible="False" Opacity="0.55">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop x:Name="CoverHaloStop" Offset="0" Color="#66000000" />
+                                <GradientStop Offset="0.62" Color="#34000000" />
+                                <GradientStop Offset="1" Color="#00000000" />
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+                    <Border x:Name="CoverShadowOuter" CornerRadius="22" Margin="0,16,0,-16"
+                            Background="#24000000" IsHitTestVisible="False" />
+                    <Border x:Name="CoverShadowInner" CornerRadius="20" Margin="0,6,0,-6"
+                            Background="#1C000000" IsHitTestVisible="False" />
+                    <controls:CoverFrame x:Name="Cover" Width="340" Height="340" HorizontalAlignment="Center"
+                                         VerticalAlignment="Center" CoverCornerRadius="18" PlaceholderSize="72"
+                                         GlassPlaceholder="True" />
+                </Grid>
+
+                <!-- Right column: Title / Artist + scrollbar-free edge-faded lyrics sharing the exact same left edge -->
+                <Grid x:Name="LyricsColumn" Grid.Column="1" Width="480" VerticalAlignment="Center"
+                      HorizontalAlignment="Left">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Spacing="6" Margin="4,0,0,14" HorizontalAlignment="Left">
+                        <TextBlock x:Name="TitleText" Text="未在播放" FontSize="32" FontWeight="Bold"
+                                   Foreground="#FFFFFF" HorizontalAlignment="Left" TextAlignment="Left"
+                                   MaxLines="2" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="MetaText" FontSize="15" Foreground="#B8FFFFFF"
+                                   HorizontalAlignment="Left" TextAlignment="Left" MaxLines="1" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="LyricsHint" FontSize="12" Foreground="#88FFFFFF"
+                                   HorizontalAlignment="Left" TextAlignment="Left" TextWrapping="Wrap" Visibility="Collapsed" />
+                    </StackPanel>
+
+                    <Grid x:Name="LyricsViewportHost" Grid.Row="1">
+                        <ScrollViewer x:Name="LyricsScroll"
+                                      VerticalScrollBarVisibility="Hidden"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      SizeChanged="LyricsSizeChanged"
+                                      ViewChanged="LyricsScroll_ViewChanged">
+                            <StackPanel x:Name="LyricsList" HorizontalAlignment="Stretch" Spacing="16" Padding="4,14,8,96" />
+                        </ScrollViewer>
+                        <controls:LuminousLyricsView x:Name="LuminousLyrics" Visibility="Collapsed" />
+                        <StackPanel x:Name="EmptyPanel" VerticalAlignment="Center" HorizontalAlignment="Left"
+                                    Margin="4,0,0,0" Spacing="8" IsHitTestVisible="False" Visibility="Collapsed">
+                            <TextBlock x:Name="EmptyText" FontSize="16" Foreground="#7AFFFFFF"
+                                       TextAlignment="Left" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Grid>
+
+            <!-- Integrated transparent bottom control bar (shown in Full-Window mode) -->
+            <Grid x:Name="FullBottomBar" Grid.Row="2" Visibility="Collapsed"
+                  Padding="28,8,28,18" Background="Transparent" SizeChanged="FullBottomBar_SizeChanged">
+                <Grid.OpacityTransition>
+                    <ScalarTransition Duration="0:0:0.32" />
+                </Grid.OpacityTransition>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="1*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Bottom Left: Track - Artist + Heart + More -->
+                <Grid Grid.Column="0" ColumnSpacing="6" HorizontalAlignment="Left" VerticalAlignment="Center" MaxWidth="340">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="BottomTrackText" Grid.Column="0" FontSize="13" Foreground="#D4FFFFFF"
+                               VerticalAlignment="Center" MaxLines="1" TextTrimming="CharacterEllipsis"
+                               Margin="0,0,6,0" />
+                    <Button x:Name="StageFavoriteButton" Grid.Column="1" Width="34" Height="34" CornerRadius="17"
+                            Padding="0" Background="Transparent" BorderThickness="0" Click="Favorite_Click"
+                            ToolTipService.ToolTip="收藏 / 取消收藏">
+                        <FontIcon x:Name="StageFavoriteIcon" Glyph="&#xEB51;" FontSize="15" Foreground="#C4FFFFFF" />
+                    </Button>
+                    <Button x:Name="StageMoreButton" Grid.Column="2" Width="34" Height="34" CornerRadius="17"
+                            Padding="0" Background="Transparent" BorderThickness="0" Click="More_Click"
+                            ToolTipService.ToolTip="更多操作">
+                        <FontIcon x:Name="StageMoreIcon" Glyph="&#xE712;" FontSize="15" Foreground="#C4FFFFFF" />
+                    </Button>
+                </Grid>
+
+                <!-- Bottom Center: Shuffle, Prev, Solid Circular Play/Pause, Next, Loop, Volume Flyout + Slim Progress Bar -->
+                <StackPanel Grid.Column="1" Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10">
+                        <Button x:Name="StageShuffleButton" Width="34" Height="34" CornerRadius="17" Padding="0"
+                                Background="Transparent" BorderThickness="0" Click="Shuffle_Click"
+                                ToolTipService.ToolTip="开启随机播放">
+                            <FontIcon x:Name="StageShuffleIcon" Glyph="&#xE8B1;" FontSize="14.5" Foreground="#B8FFFFFF" />
+                        </Button>
+                        <Button x:Name="StagePrevButton" Width="36" Height="36" CornerRadius="18" Padding="0"
+                                Background="Transparent" BorderThickness="0" Click="Previous_Click"
+                                ToolTipService.ToolTip="上一首">
+                            <FontIcon x:Name="StagePrevIcon" Glyph="&#xE892;" FontSize="16" Foreground="#F2FFFFFF" />
+                        </Button>
+                        <Button x:Name="StagePlayButton" Style="{StaticResource PlayerBarPlayButtonStyle}"
+                                Width="42" Height="42" CornerRadius="21" Click="TogglePlay_Click"
+                                ToolTipService.ToolTip="播放 / 暂停">
+                            <FontIcon x:Name="StagePlayIcon" Glyph="&#xE768;" FontSize="17" Foreground="White" />
+                        </Button>
+                        <Button x:Name="StageNextButton" Width="36" Height="36" CornerRadius="18" Padding="0"
+                                Background="Transparent" BorderThickness="0" Click="Next_Click"
+                                ToolTipService.ToolTip="下一首">
+                            <FontIcon x:Name="StageNextIcon" Glyph="&#xE893;" FontSize="16" Foreground="#F2FFFFFF" />
+                        </Button>
+                        <Button x:Name="StageLoopButton" Width="34" Height="34" CornerRadius="17" Padding="0"
+                                Background="Transparent" BorderThickness="0" Click="Loop_Click"
+                                ToolTipService.ToolTip="列表循环">
+                            <FontIcon x:Name="StageLoopIcon" Glyph="&#xE8EE;" FontSize="14.5" Foreground="#B8FFFFFF" />
+                        </Button>
+                        <Button x:Name="StageVolumeButton" Width="34" Height="34" CornerRadius="17" Padding="0"
+                                Background="Transparent" BorderThickness="0" ToolTipService.ToolTip="音量">
+                            <FontIcon x:Name="StageVolumeIcon" Glyph="&#xE767;" FontSize="15" Foreground="#C4FFFFFF" />
+                            <Button.Flyout>
+                                <Flyout Placement="Top" Opened="VolumeFlyout_Opened" Closed="VolumeFlyout_Closed">
+                                    <StackPanel Orientation="Horizontal" Spacing="10" Padding="4,2" VerticalAlignment="Center">
+                                        <Button x:Name="FlyoutMuteButton" Width="30" Height="30" CornerRadius="15" Padding="0"
+                                                Background="Transparent" BorderThickness="0" Click="Mute_Click"
+                                                ToolTipService.ToolTip="静音">
+                                            <FontIcon x:Name="FlyoutVolumeIcon" Glyph="&#xE767;" FontSize="14" />
+                                        </Button>
+                                        <Slider x:Name="StageVolumeSlider" Width="116"
+                                                Style="{StaticResource SlimPlayerSliderStyle}"
+                                                Minimum="0" Maximum="100" StepFrequency="1"
+                                                ValueChanged="StageVolumeSlider_ValueChanged" />
+                                        <TextBlock x:Name="StageVolumeText" Text="100%" Width="36" FontSize="11.5"
+                                                   Foreground="#C4FFFFFF" VerticalAlignment="Center"
+                                                   TextAlignment="Right" Typography.NumeralAlignment="Tabular" />
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                    </StackPanel>
+
+                    <Grid x:Name="StageProgressHost" Width="440" ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="40" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="40" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="StagePositionText" Grid.Column="0" Text="0:00" FontSize="11"
+                                   Foreground="#96FFFFFF" VerticalAlignment="Center" HorizontalAlignment="Right"
+                                   Typography.NumeralAlignment="Tabular" />
+                        <Slider x:Name="StagePositionSlider" Grid.Column="1"
+                                Style="{StaticResource SlimPlayerSliderStyle}"
+                                Background="#2EFFFFFF" Foreground="#F0FFFFFF"
+                                Minimum="0" Maximum="1" Value="0" StepFrequency="1"
+                                PointerPressed="StagePositionSlider_PointerPressed"
+                                PointerReleased="StagePositionSlider_PointerReleased"
+                                PointerCaptureLost="StagePositionSlider_PointerCaptureLost"
+                                ValueChanged="StagePositionSlider_ValueChanged" />
+                        <TextBlock x:Name="StageDurationText" Grid.Column="2" Text="0:00" FontSize="11"
+                                   Foreground="#96FFFFFF" VerticalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular" />
+                    </Grid>
+                </StackPanel>
+
+                <!-- Bottom Right: Format badge + Online lyrics icon + Queue drawer button -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8"
+                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Border x:Name="StageFormatBadge" Visibility="Collapsed" CornerRadius="5"
+                            Padding="7,2" Background="#16FFFFFF" BorderBrush="#2EFFFFFF" BorderThickness="1"
+                            VerticalAlignment="Center"
+                            Tapped="StageFormatBadge_Tapped">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock x:Name="StageFormatText" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="#D8FFFFFF" />
+                            <TextBlock x:Name="StageFormatChevron" Text="▾" FontSize="10"
+                                       Foreground="#D8FFFFFF" VerticalAlignment="Center"
+                                       Visibility="Collapsed" />
+                        </StackPanel>
+                    </Border>
+                    <Button x:Name="StageDesktopLyricsButton" Width="34" Height="34" CornerRadius="17"
+                            Padding="0" Background="Transparent" BorderThickness="0" Click="DesktopLyrics_Click"
+                            ToolTipService.ToolTip="开启桌面歌词">
+                        <Border x:Name="StageDesktopLyricsBadge" Width="17" Height="17" CornerRadius="4"
+                                BorderThickness="1.35" BorderBrush="#99FFFFFF" Background="Transparent"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <TextBlock x:Name="StageDesktopLyricsGlyph" Text="词" FontSize="10.5" FontWeight="SemiBold"
+                                       Foreground="#C4FFFFFF" LineHeight="12" LineStackingStrategy="BlockLineHeight"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       TextAlignment="Center" Margin="0,0,0,0.5" />
+                        </Border>
+                    </Button>
+                    <Button x:Name="StageLyricsQuickButton" Width="34" Height="34" CornerRadius="17"
+                            Padding="0" Background="Transparent" BorderThickness="0" Click="Online_Click"
+                            ToolTipService.ToolTip="本曲在线歌词匹配">
+                        <FontIcon x:Name="StageLyricsQuickIcon" Glyph="&#xE8D2;" FontSize="15" Foreground="#C4FFFFFF" />
+                    </Button>
+                    <Button x:Name="StageShareButton" Width="34" Height="34" CornerRadius="17"
+                            Padding="0" Background="Transparent" BorderThickness="0" Click="Share_Click"
+                            IsEnabled="False" ToolTipService.ToolTip="分享">
+                        <FontIcon x:Name="StageShareIcon" Glyph="&#xE72D;" FontSize="14.5" Foreground="#C4FFFFFF" />
+                    </Button>
+                    <Button x:Name="StageQueueButton" Height="34" CornerRadius="17" Padding="10,0"
+                            Background="#14FFFFFF" BorderThickness="0" Click="QueueDrawerToggle_Click"
+                            ToolTipService.ToolTip="播放队列">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <FontIcon x:Name="StageQueueIcon" Glyph="&#xE8FD;" FontSize="14.5" Foreground="#E6FFFFFF" />
+                            <TextBlock x:Name="QueueCount" Text="0" FontSize="11.5" Foreground="#C4FFFFFF"
+                                       Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <!-- Right-side slide-in translucent frosted glass Queue Drawer -->
+        <Grid x:Name="QueueDrawerOverlay" Visibility="Collapsed">
+            <Border x:Name="QueueDrawerScrim" Background="#4D000000" Tapped="QueueDrawerScrim_Tapped" />
+            <Border x:Name="QueueDrawerPanel" Width="356" HorizontalAlignment="Right"
+                    Background="#EE121826" BorderThickness="1,0,0,0" BorderBrush="#28FFFFFF"
+                    Padding="18,46,14,18">
+                <Grid RowSpacing="12">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <TextBlock x:Name="QueueDrawerTitle" Text="播放队列" FontSize="16" FontWeight="SemiBold"
+                                       Foreground="#F5FFFFFF" />
+                            <TextBlock x:Name="QueueDrawerCount" FontSize="12" Foreground="#B8FFFFFF"
+                                       VerticalAlignment="Bottom" Margin="0,0,0,1"
+                                       Typography.NumeralAlignment="Tabular" />
+                        </StackPanel>
+                        <Button x:Name="QueueDrawerCloseButton" HorizontalAlignment="Right" Width="32" Height="32" CornerRadius="16" Padding="0"
+                                Background="#1AFFFFFF" BorderThickness="0" Click="QueueDrawerClose_Click"
+                                ToolTipService.ToolTip="关闭队列">
+                            <FontIcon x:Name="QueueDrawerCloseIcon" Glyph="&#xE711;" FontSize="12" Foreground="#E6FFFFFF" />
+                        </Button>
+                    </Grid>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Hidden"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel x:Name="QueueList" Spacing="2" Padding="0,0,4,12" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

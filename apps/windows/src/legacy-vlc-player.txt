@@ -1,0 +1,76 @@
+package aurora
+
+import uk.co.caprica.vlcj.factory.MediaPlayerFactory
+import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
+import uk.co.caprica.vlcj.factory.discovery.strategy.NativeDiscoveryStrategy
+import uk.co.caprica.vlcj.factory.discovery.strategy.WindowsNativeDiscoveryStrategy
+import uk.co.caprica.vlcj.player.base.State
+import java.io.File
+
+/**
+ * LibVLC implementation of [AudioEngine]. It stays the compatibility backend for every
+ * format LibVLC can decode, but it is honest about the Windows output path: WASAPI shared
+ * mode, float32 mixing and resampling to the system mix rate. See [AudioEngines] and
+ * `docs/AUDIO-ENGINE-AUDIT.md` for the measured evidence.
+ */
+internal class VlcAudioEngine : AudioEngine {
+    private val factory: MediaPlayerFactory
+    init {
+        val bundled = System.getProperty("aurora.vlc")
+        val discovery = if (bundled != null) {
+            val dir = File(bundled).absoluteFile
+            require(listOf("libvlc.dll", "libvlccore.dll", "plugins").all { File(dir, it).exists() }) {
+                tr("缺少播放组件，请完整解压或重新安装", "Missing playback component; extract or reinstall the full package")
+            }
+            val win = WindowsNativeDiscoveryStrategy()
+            NativeDiscovery(object : NativeDiscoveryStrategy by win {
+                override fun discover() = dir.path
+            })
+        } else NativeDiscovery()
+        val options = AudioEngines.VLC_OPTIONS + if (System.getProperty("aurora.vlc.dummy") == "1") {
+            arrayOf("--aout=dummy")
+        } else emptyArray()
+        factory = MediaPlayerFactory(discovery, *options)
+    }
+    private val media = factory.mediaPlayers().newMediaPlayer()
+
+    override val capabilities: AudioCapabilities get() = AudioEngines.capabilities
+
+    override val state: PlaybackState get() = when (media.status().state()) {
+        State.NOTHING_SPECIAL, State.STOPPED -> PlaybackState.STOPPED
+        State.OPENING -> PlaybackState.OPENING
+        State.BUFFERING -> PlaybackState.BUFFERING
+        State.PLAYING -> PlaybackState.PLAYING
+        State.PAUSED -> PlaybackState.PAUSED
+        State.ENDED -> PlaybackState.ENDED
+        State.ERROR -> PlaybackState.ERROR
+        else -> PlaybackState.STOPPED
+    }
+    override val time get() = media.status().time().coerceAtLeast(0)
+    override val length get() = media.status().length().coerceAtLeast(0)
+    override val seekable get() = media.status().isSeekable
+    private var targetVolume = 100
+    private var volumeChecks = 0
+
+    override fun play(mrl: String) {
+        media.controls().stop()
+        volumeChecks = 30
+        check(media.media().play(mrl)) { tr("无法打开音轨，请检查文件或服务器", "Could not open the track; check the file or server") }
+    }
+    override fun pause(paused: Boolean) = media.controls().setPause(paused)
+    override fun seek(ms: Long) = media.controls().setTime(ms.coerceAtLeast(0))
+    override fun stop() = media.controls().stop()
+    override fun volume(percent: Int) {
+        targetVolume = AudioEngines.vlcVolume(percent)
+        media.audio().setVolume(targetVolume)
+    }
+
+    override fun syncStartupVolume() {
+        if (volumeChecks <= 0) return
+        volumeChecks--
+        if (volumeChecks == 29 || media.audio().volume() != targetVolume) {
+            media.audio().setVolume(targetVolume)
+        }
+    }
+    override fun close() { media.release(); factory.release() }
+}

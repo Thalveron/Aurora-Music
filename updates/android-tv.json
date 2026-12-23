@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "platform": "android-tv",
+  "enabled": false,
+  "status": "planned",
+  "version": "",
+  "releaseDate": "",
+  "releaseNotes": "",
+  "forceUpdate": false,
+  "minSupportedVersion": "",
+  "checkEndpoints": {
+    "primary": "https://raw.githubusercontent.com/Thalveron/Aurora-Music/main/updates/android-tv.json",
+    "accelerated": []
+  },
+  "signature": {
+    "algorithm": "Ed25519",
+    "keyId": "",
+    "value": "",
+    "required": false
+  },
+  "packages": {
+    "arm64-v8a": {
+      "enabled": false,
+      "installerType": "apk",
+      "fileName": "",
+      "downloadUrl": "",
+      "fallbackUrls": [],
+      "acceleratedUrls": [],
+      "sizeBytes": 0,
+      "sha256": "",
+      "signature": ""
+    },
+    "armeabi-v7a": {
+      "enabled": false,
+      "installerType": "apk",
+      "fileName": "",
+      "downloadUrl": "",
+      "fallbackUrls": [],
+      "acceleratedUrls": [],
+      "sizeBytes": 0,
+      "sha256": "",
+      "signature": ""
+    },
+    "universal": {
+      "enabled": false,
+      "installerType": "apk",
+      "fileName": "",
+      "downloadUrl": "",
+      "fallbackUrls": [],
+      "acceleratedUrls": [],
+      "sizeBytes": 0,
+      "sha256": "",
+      "signature": ""
+    }
+  }
+}

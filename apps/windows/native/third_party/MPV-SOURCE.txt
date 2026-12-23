@@ -1,0 +1,12 @@
+﻿MPV / libmpv source offer
+=========================
+Version: 2026-11-27-git-1eab28e7b5
+Upstream commit: 1eab28e7b5adab874dbe3dc5bb3883ec34be3d94
+Build: zhongfly/mpv-winbuild, LGPL configuration (ffmpeg statically linked under LGPLv3)
+Binary: libmpv-2.dll
+Archive SHA-256: a9476cc15ab1b8d486307ba1fd5066a4e44ce40d86a103a51e9c0608f226d2ba
+DLL SHA-256: 829d3598c4aa6d0bf604e126dc14ffa963925a049ee7b019d5185aef1e0bac7c
+Source archive / corresponding source:
+https://github.com/zhongfly/mpv-winbuild/releases/tag/2026-11-27-1eab28e7b5
+https://github.com/mpv-player/mpv/tree/1eab28e7b5adab874dbe3dc5bb3883ec34be3d94
+License: LGPL-2.1-or-later (libmpv); bundled FFmpeg built under LGPL-3.0.

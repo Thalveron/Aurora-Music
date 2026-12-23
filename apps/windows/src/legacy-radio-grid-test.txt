@@ -1,0 +1,9 @@
+    @Test fun radioGridUsesFixedCoverWidthAndResponsiveColumns() {
+        assertEquals(1, radioGridColumns(112f))
+        assertEquals(1, radioGridColumns(127f))
+        assertEquals(2, radioGridColumns(240f))
+        assertEquals(8, radioGridColumns(1024f))
+        assertEquals(8, radioGridColumns(1120f))
+        assertEquals(9, radioGridColumns(1152f))
+    }
+

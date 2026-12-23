@@ -1,0 +1,48 @@
+Aurora Music Ambient Soundscapes & Posters - Sources & Licenses
+================================================================
+Generated for Aurora Music v0.5.5
+
+[Audio Recordings]
+- rain.ogg (0.56 MB, 45.0s) | License: Public domain | File:Rain (1).ogg
+  Source: https://upload.wikimedia.org/wikipedia/commons/0/0e/Rain_%281%29.ogg
+- thunder.ogg (6.55 MB, 254.4s) | License: Public domain | File:Thunderstorm after hot summer day 17 minutes 01 of 04.ogg
+  Source: https://upload.wikimedia.org/wikipedia/commons/c/cd/Thunderstorm_after_hot_summer_day_17_minutes_01_of_04.ogg
+- ocean.wav (3.82 MB, 20.9s) | License: CC BY-SA 4.0 | File:Sea waves.wav
+  Source: https://upload.wikimedia.org/wikipedia/commons/8/84/Sea_waves.wav
+- stream.wav (2.43 MB, 26.6s) | License: CC0 | File:2024-07-26 Molln (Oberösterreich) Bachlauf plätschert.wav
+  Source: https://upload.wikimedia.org/wikipedia/commons/2/29/2024-07-26_Molln_%28Ober%C3%B6sterreich%29_Bachlauf_pl%C3%A4tschert_%28Krumme_Steyerling_bei_Piesslingerstra%C3%9Fe%29.wav
+- fireplace.ogg (0.58 MB, 51.9s) | License: CC BY 4.0 | File:WWS Bonfireburning.ogg
+  Source: https://upload.wikimedia.org/wikipedia/commons/7/70/WWS_Bonfireburning.ogg
+- wind.ogg (1.82 MB, 60.5s) | License: CC BY-SA 4.0 | File:Wind in Swedish pine forest at 25 mps.ogg
+  Source: https://upload.wikimedia.org/wikipedia/commons/f/f3/Wind_in_Swedish_pine_forest_at_25_mps.ogg
+- night.ogg (0.99 MB, 57.0s) | License: CC BY 3.0 | File:Nature sounds ambience in a Dordogne pond.ogg
+  Source: https://upload.wikimedia.org/wikipedia/commons/f/fe/Nature_sounds_ambience_in_a_Dordogne_pond.ogg
+- cafe.ogg (1.88 MB, 76.3s) | License: Public domain | File:Restaurant ambience.ogg
+  Source: https://upload.wikimedia.org/wikipedia/commons/b/b5/Restaurant_ambience.ogg
+- pink (procedural) | Built-in real-time stereo pink noise synthesizer
+- brown (procedural) | Built-in real-time stereo brown noise synthesizer
+
+[Atmospheric Poster Thumbnails (posters/)]
+- posters/rain.jpg (105.9 KB, 960x640) | License: CC BY-SA 4.0 | File:Vibrant raindrops on glass with a blurred urban bokeh light background.jpg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/4/41/Vibrant_raindrops_on_glass_with_a_blurred_urban_bokeh_light_background.jpg/960px-Vibrant_raindrops_on_glass_with_a_blurred_urban_bokeh_light_background.jpg
+- posters/thunder.jpg (91.9 KB, 960x646) | License: Public domain | File:Lightning NOAA.jpg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Lightning_NOAA.jpg/960px-Lightning_NOAA.jpg
+- posters/ocean.jpg (120.9 KB, 960x720) | License: CC BY 3.0 | File:Ocean Spray At Dusk (117159699).jpeg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/3/36/Ocean_Spray_At_Dusk_%28117159699%29.jpeg/960px-Ocean_Spray_At_Dusk_%28117159699%29.jpeg
+- posters/stream.jpg (338.8 KB, 960x640) | License: CC BY-SA 4.0 | File:Beech Forest (AU), Great Otway National Park, Beauchamp Falls -- 2019 -- 1271.jpg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4e/Beech_Forest_%28AU%29%2C_Great_Otway_National_Park%2C_Beauchamp_Falls_--_2019_--_1271.jpg/960px-Beech_Forest_%28AU%29%2C_Great_Otway_National_Park%2C_Beauchamp_Falls_--_2019_--_1271.jpg
+- posters/fireplace.jpg (76.1 KB, 960x640) | License: CC BY 3.0 | File:A Warm Fire Img 6985 Jpg (129010299).jpeg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/8/89/A_Warm_Fire_Img_6985_Jpg_%28129010299%29.jpeg/960px-A_Warm_Fire_Img_6985_Jpg_%28129010299%29.jpeg
+- posters/wind.jpg (195.8 KB, 960x640) | License: CC0 | File:Misty forest landscape in Dilijan.jpg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1f/Misty_forest_landscape_in_Dilijan.jpg/960px-Misty_forest_landscape_in_Dilijan.jpg
+- posters/night.jpg (101.1 KB, 960x720) | License: Public domain | File:Northern lights in the night sky swirl green over silhouetted forest at Glacier Bay National Park.JPG
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6f/Northern_lights_in_the_night_sky_swirl_green_over_silhouetted_forest_at_Glacier_Bay_National_Park_and_Preserve%2C_Montana._%28314ca1c2-1dd8-b71c-07e7-84f279e59a01%29.JPG/960px-thumbnail.jpg
+- posters/cafe.jpg (99.4 KB, 960x640) | License: CC0 | File:Geisha Coffee.jpg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/0/05/Geisha_Coffee.jpg/960px-Geisha_Coffee.jpg
+- posters/pink.jpg (117.8 KB, 960x640) | License: CC0 | File:2025-4-11 Foggy Day.jpg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/4/45/2025-4-11_Foggy_Day.jpg/960px-2025-4-11_Foggy_Day.jpg
+- posters/brown.jpg (160.6 KB, 960x640) | License: Public domain | File:Sonoran Desert National Monument (26093968334).jpg
+  Source: https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bb/Sonoran_Desert_National_Monument_%2826093968334%29.jpg/960px-Sonoran_Desert_National_Monument_%2826093968334%29.jpg
+
+[Bundled Release Transcode Note (v0.5.7)]
+All 8 built-in ambient recordings above are bundled as 256 kbps 44.1 kHz stereo MP3 for universal inbox Windows Media Foundation decoding without requiring optional Store codecs, while reducing installer payload from 60.59 MB to ~12.5 MB.
