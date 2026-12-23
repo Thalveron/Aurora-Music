@@ -20,8 +20,9 @@ class TranslationCoverageTest {
         val t = Regex("""(?<![A-Za-z])t\(\s*"((?:\\.|[^"\\])*)"\s*\)""")
         val tf = Regex("""tf\(\s*"((?:\\.|[^"\\])*)"\s*,\s*"((?:\\.|[^"\\])*)"\s*,""", RegexOption.DOT_MATCHES_ALL)
         val keys = linkedSetOf<String>()
-        for (file in sourceDir().listFiles { f -> f.extension == "kt" }.orEmpty()) {
+        for (file in sourceDir().walkTopDown().filter { it.isFile && it.extension == "kt" }) {
             val text = file.readText()
+            if (!text.lineSequence().any { it.trim() == "package aurora" }) continue
             tr.findAll(text).forEach { keys += it.groupValues[2] }
             t.findAll(text).forEach { keys += it.groupValues[1] }
             tf.findAll(text).forEach { keys += it.groupValues[2] }
