@@ -626,7 +626,7 @@ public sealed partial class MainWindow
 
         var globalCoverToggle = new ToggleSwitch
         {
-            IsOn = _playbackSettings?.GlobalCoverBackground == true,
+            IsOn = _playbackSettings?.GlobalCoverBackground ?? true,
             OnContent = "",
             OffContent = "",
             MinWidth = 0,
@@ -686,7 +686,7 @@ public sealed partial class MainWindow
                 await _backend.SendAsync("backgroundBlur", ("value", 0f));
                 await _backend.SendAsync("sidebarIconStyle", ("value", "COLORED"));
                 await PatchPlaybackAsync("titleAlign", "CENTER");
-                await PatchPlaybackAsync("globalCoverBackground", false);
+                await PatchPlaybackAsync("globalCoverBackground", true);
                 await _backend.SendAsync("clearBackground");
                 BuildAppearanceSettingsPage();
             }, "SettingsAppearance.ResetAll");

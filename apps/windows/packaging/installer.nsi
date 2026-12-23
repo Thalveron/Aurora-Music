@@ -18,8 +18,11 @@ VIProductVersion "${VERSION}.0"
 InstallDir "$LOCALAPPDATA\Programs\Aurora Music"
 !define REGKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\AuroraMusicWindows"
 InstallDirRegKey HKCU "${REGKEY}" "InstallLocation"
-SetCompressor /SOLID lzma
-SetCompressorDictSize 64
+; Non-solid LZMA compresses each file independently so double-click startup seeks
+; directly to UI plugins and bitmaps (<1s wizard popup) instead of decompressing
+; the entire 150+ MB solid archive before showing the first dialog.
+SetCompressor lzma
+SetCompressorDictSize 8
 ShowInstDetails nevershow
 ShowUninstDetails nevershow
 
@@ -73,6 +76,10 @@ ShowUninstDetails nevershow
 
 !include "${__FILEDIR__}\installer-i18n.nsh"
 
+; Place startup UI plugins at the front of the datablock for immediate cold launch.
+ReserveFile /plugin System.dll
+!insertmacro MUI_RESERVEFILE_LANGDLL
+
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=${LANG_ENGLISH} "FileDescription" "Aurora Music Setup"
@@ -103,7 +110,8 @@ Function DesktopShortcut
 FunctionEnd
 
 ; Maps Windows GetUserDefaultUILanguage() to the matching NSIS language table (fallback: English).
-Function DetectSystemLanguage
+!macro DefineDetectSystemLanguage UN
+Function ${UN}DetectSystemLanguage
   System::Call 'kernel32::GetUserDefaultUILanguage() i.r0'
   StrCpy $sysLangId $0
   ; Exact sublanguage matches for Chinese and Portuguese variants first.
@@ -179,6 +187,234 @@ Function DetectSystemLanguage
       ${Break}
   ${EndSwitch}
 FunctionEnd
+!macroend
+
+!insertmacro DefineDetectSystemLanguage ""
+!insertmacro DefineDetectSystemLanguage "un."
+
+; Pure Win32 graceful shutdown + targeted cleanup of AuroraWinUI.exe and ONLY
+; java.exe / javaw.exe processes whose full image path lies inside $INSTDIR\.
+; Never spawns PowerShell and never touches unrelated Java processes on the system.
+!macro DefineCloseAuroraProcesses UN
+Function ${UN}SendAuroraPipeQuit
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  ; CreateFileW("\\.\pipe\AuroraMusicWindows.SingleInstance.Pipe", GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL)
+  System::Call 'kernel32::CreateFileW(w "\\.\pipe\AuroraMusicWindows.SingleInstance.Pipe", i 0x40000000, i 0, p 0, i 3, i 0, p 0) p.r0'
+  ${If} $0 != -1
+  ${AndIf} $0 != 0
+    ; Exact UTF-8 bytes for "QUIT\n"
+    System::Call '*(&i1 81, &i1 85, &i1 73, &i1 84, &i1 10) p.r1'
+    ${If} $1 != 0
+      System::Call 'kernel32::WriteFile(p r0, p r1, i 5, *i .r2, p 0) i.r3'
+      System::Call 'kernel32::FlushFileBuffers(p r0)'
+      System::Free $1
+    ${EndIf}
+    System::Call 'kernel32::CloseHandle(p r0)'
+  ${EndIf}
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Stack input: top = mode (0=probe only, 1=terminate matching), second = normalized dirPrefix with trailing '\'
+; Stack output: top = bitmask (1 = AuroraWinUI.exe in dir, 2 = java.exe/javaw.exe in dir)
+Function ${UN}ScanAuroraProcessesInDir
+  Exch $R1 ; mode
+  Exch
+  Exch $R0 ; dirPrefix
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  Push $9
+  Push $R2
+  Push $R3
+  Push $R4
+
+  StrCpy $R2 0
+  StrLen $R3 $R0
+  ; Defensive guard: require at least a subfolder path (never empty or bare drive root like "C:\").
+  ${If} $R3 < 4
+    Goto scanDone
+  ${EndIf}
+
+  ; TH32CS_SNAPPROCESS = 0x00000002
+  System::Call 'kernel32::CreateToolhelp32Snapshot(i 0x00000002, i 0) p.r0'
+  ${If} $0 == -1
+  ${OrIf} $0 == 0
+    Goto scanDone
+  ${EndIf}
+
+  ; PROCESSENTRY32W: 36 bytes header + WCHAR[260] (520 bytes) = 556 bytes on x86-unicode.
+  !if ${NSIS_PTR_SIZE} == 4
+    System::Call '*(i 556, i 0, i 0, p 0, i 0, i 0, i 0, i 0, i 0, &w260 "") p.r1'
+  !else
+    System::Call '*(i 568, i 0, i 0, i 0, p 0, i 0, i 0, i 0, i 0, i 0, &w260 "", i 0) p.r1'
+  !endif
+  ${If} $1 == 0
+    System::Call 'kernel32::CloseHandle(p r0)'
+    Goto scanDone
+  ${EndIf}
+
+  System::Call 'kernel32::Process32FirstW(p r0, p r1) i.r2'
+  ${While} $2 != 0
+    !if ${NSIS_PTR_SIZE} == 4
+      System::Call '*$1(i, i, i.r3, p, i, i, i, i, i, &w260.r4)'
+    !else
+      System::Call '*$1(i, i, i.r3, i, p, i, i, i, i, i, &w260.r4, i)'
+    !endif
+    StrCpy $R4 0
+    ${If} $4 == "AuroraWinUI.exe"
+      StrCpy $R4 1
+    ${ElseIf} $4 == "java.exe"
+    ${OrIf} $4 == "javaw.exe"
+      StrCpy $R4 2
+    ${EndIf}
+
+    ${If} $R4 != 0
+    ${AndIf} $3 != 0
+      ; PROCESS_QUERY_LIMITED_INFORMATION = 0x1000 (works across WOW64 to 64-bit targets)
+      System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r3) p.r5'
+      ${If} $5 != 0
+        StrCpy $7 1020
+        System::Call 'kernel32::QueryFullProcessImageNameW(p r5, i 0, w.r6, *i r7 r7) i.r8'
+        System::Call 'kernel32::CloseHandle(p r5)'
+        ${If} $8 != 0
+          StrCpy $9 $6 $R3
+          ${If} $9 == $R0
+            IntOp $R2 $R2 | $R4
+            ${If} $R1 == 1
+              ; PROCESS_TERMINATE (0x1) | SYNCHRONIZE (0x100000)
+              System::Call 'kernel32::OpenProcess(i 0x00100001, i 0, i r3) p.r5'
+              ${If} $5 != 0
+                System::Call 'kernel32::TerminateProcess(p r5, i 0)'
+                System::Call 'kernel32::WaitForSingleObject(p r5, i 3000)'
+                System::Call 'kernel32::CloseHandle(p r5)'
+              ${EndIf}
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+
+    System::Call 'kernel32::Process32NextW(p r0, p r1) i.r2'
+  ${EndWhile}
+
+  System::Free $1
+  System::Call 'kernel32::CloseHandle(p r0)'
+
+  scanDone:
+  StrCpy $R0 $R2 ; return mask in $R0
+  Pop $R4
+  Pop $R3
+  Pop $R2
+  Pop $9
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+  Exch $R0 ; push return mask, restore caller's $R0
+  Exch
+  Pop $R1  ; restore caller's $R1, leave return mask on top of stack
+FunctionEnd
+
+Function ${UN}CloseAuroraProcesses
+  Push $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+
+  ; Fast exit when target directory does not exist yet (brand-new install).
+  ${IfNot} ${FileExists} "$INSTDIR\*.*"
+    Goto closeDone
+  ${EndIf}
+
+  ; Normalize $INSTDIR to full long path + trailing '\' for exact prefix matching.
+  System::Call 'kernel32::GetFullPathNameW(w "$INSTDIR", i 1020, w.r0, p 0) i.r1'
+  ${If} $1 > 0
+    System::Call 'kernel32::GetLongPathNameW(w r0, w.r2, i 1020) i.r3'
+    ${If} $3 > 0
+      StrCpy $0 $2
+    ${EndIf}
+  ${Else}
+    StrCpy $0 "$INSTDIR"
+  ${EndIf}
+
+  ; Strip any trailing backslashes, then append a single directory boundary '\'.
+  StrCpy $1 $0 1 -1
+  ${While} $1 == "\"
+    StrCpy $0 $0 -1
+    StrCpy $1 $0 1 -1
+  ${EndWhile}
+  StrLen $1 $0
+  ${If} $1 < 3
+    Goto closeDone
+  ${EndIf}
+  StrCpy $0 "$0\"
+
+  ; Stage 1: Probe whether any AuroraWinUI.exe or bundled java.exe/javaw.exe is running from $INSTDIR\.
+  Push $0
+  Push 0
+  Call ${UN}ScanAuroraProcessesInDir
+  Pop $2
+  ${If} $2 == 0
+    Goto closeDone
+  ${EndIf}
+
+  ; Stage 2: Request clean exit via single-instance named pipe (disposes tray icon & shuts down backend/mpv).
+  IntOp $3 $2 & 1
+  ${If} $3 != 0
+    Call ${UN}SendAuroraPipeQuit
+  ${EndIf}
+
+  ; Poll up to 3.6s (18 x 200ms), exiting early as soon as all processes from $INSTDIR\ have terminated.
+  StrCpy $4 0
+  ${While} $4 < 18
+    Sleep 200
+    Push $0
+    Push 0
+    Call ${UN}ScanAuroraProcessesInDir
+    Pop $2
+    ${If} $2 == 0
+      Sleep 150
+      Goto closeDone
+    ${EndIf}
+    IntOp $4 $4 + 1
+  ${EndWhile}
+
+  ; Stage 3: Targeted termination of stubborn processes strictly inside $INSTDIR\.
+  Push $0
+  Push 1
+  Call ${UN}ScanAuroraProcessesInDir
+  Pop $2
+  Sleep 300
+
+  closeDone:
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+!macroend
+
+!insertmacro DefineCloseAuroraProcesses ""
+!insertmacro DefineCloseAuroraProcesses "un."
 
 ; Writes initial locale.txt for brand-new installs ONLY; never overwrites an existing user preference.
 Function WriteInitialLocaleIfFresh
@@ -271,10 +507,10 @@ Function WriteInitialLocaleIfFresh
 FunctionEnd
 
 Function .onInit
+  ; Keep .onInit strictly free of nsExec, PowerShell, process scans, or disk churn
+  ; so the setup wizard appears immediately (<1s) after double-clicking the installer.
   StrCpy $logfile "$TEMP\AuroraMusic-install.log"
-  !insertmacro Trace "initializing version=${VERSION}"
   Call DetectSystemLanguage
-  !insertmacro Trace "detected sysLangId=$sysLangId defaultNsisLang=$LANGUAGE"
   ${IfNot} ${RunningX64}
     MessageBox MB_ICONSTOP "$(STR_ERR_X64)"
     Abort
@@ -309,24 +545,32 @@ Function .onInit
   ${If} $online != 1
     ${IfNot} ${Silent}
       !insertmacro MUI_LANGDLL_DISPLAY
-      !insertmacro Trace "user selected NSIS language=$LANGUAGE"
     ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Function un.onInit
+  ; Restore the language chosen during installation, falling back to the OS UI language.
+  ReadRegStr $0 HKCU "${REGKEY}" "InstallerLanguage"
+  ${If} $0 != ""
+    StrCpy $LANGUAGE $0
+  ${Else}
+    Call un.DetectSystemLanguage
   ${EndIf}
 FunctionEnd
 
 Section
   SetDetailsPrint none
   Delete "$logfile"
-  !insertmacro Trace "install start version=${VERSION} online=$online portable=$portable"
+  StrCpy $logtext ""
+  !insertmacro Trace "install start version=${VERSION} online=$online portable=$portable lang=$LANGUAGE sysLangId=$sysLangId"
   !insertmacro Trace "requested INSTDIR=$INSTDIR"
-  ; Ensure any running previous instance exits cleanly (removing its tray icon and stopping
-  ; its backend java.exe child process) before overwriting files during upgrade/reinstall.
-  ${If} $online != 1
-    !insertmacro Trace "closing any running AuroraWinUI instance"
-    nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -WindowStyle Hidden -Command "try { $$p = New-Object System.IO.Pipes.NamedPipeClientStream(\".\",\"AuroraMusicWindows.SingleInstance.Pipe\",[System.IO.Pipes.PipeDirection]::Out); $$p.Connect(400); $$b = [Text.Encoding]::UTF8.GetBytes(\"QUIT`n\"); $$p.Write($$b,0,$$b.Length); $$p.Flush(); $$p.Dispose() } catch {}"'
-    Sleep 800
-    ; Never force-kill unrelated instances. Locked files are handled by the retry loop.
-  ${EndIf}
+  ; Gracefully close any running AuroraWinUI.exe and bundled java.exe/javaw.exe
+  ; strictly inside $INSTDIR\ before overwriting files (after user clicks Install).
+  !insertmacro Trace "closing any running Aurora processes inside $INSTDIR"
+  Call CloseAuroraProcesses
+  !insertmacro Trace "process close check complete"
+
   StrCpy $attempts 0
   ; Verify destination directory & lib\ are writable BEFORE deleting any existing JARs
   ; so an unwritable directory (e.g. Program Files) never corrupts the current install.
@@ -400,6 +644,7 @@ Section
   WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\aurora.ico"
   WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${REGKEY}" "InstallerLanguage" "$LANGUAGE"
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${REGKEY}" "EstimatedSize" "$0"
@@ -428,10 +673,58 @@ SectionEnd
 
 Section "Uninstall"
   SetDetailsPrint none
+  ; 1. Gracefully stop AuroraWinUI.exe and ONLY this installation's bundled java.exe / javaw.exe
+  ;    so audio playback stops, tray icon disappears, and no program files remain locked.
+  Call un.CloseAuroraProcesses
+
+  ; 2. Switch working directory out of $INSTDIR so the uninstaller itself never locks the folder.
+  SetOutPath "$TEMP"
+
+  ; 3. Remove all packaged program files and directories recorded at build time.
   !include "${REMOVEFILES}"
+
+  ; 4. Clean any residual Aurora-owned subdirectories/files inside $INSTDIR
+  ;    (e.g. runtime fallback jna/, crash logs, or legacy files from older upgrades).
+  RMDir /r "$INSTDIR\winui"
+  RMDir /r "$INSTDIR\runtime"
+  RMDir /r "$INSTDIR\lib"
+  RMDir /r "$INSTDIR\mpv"
+  RMDir /r "$INSTDIR\licenses"
+  RMDir /r "$INSTDIR\source"
+  RMDir /r "$INSTDIR\jna"
+  Delete "$INSTDIR\aurora.ico"
+  Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\NOTICE"
+  Delete "$INSTDIR\README.txt"
+  Delete "$INSTDIR\hs_err_pid*.log"
+  Delete "$INSTDIR\replay_pid*.log"
+  Delete "$INSTDIR\aurora_audio.dll"
+  Delete "$INSTDIR\aurora_audio-NOTICE.txt"
+  Delete "$INSTDIR\libsoxr.dll"
+  Delete "$INSTDIR\avcodec-61.dll"
+  Delete "$INSTDIR\avformat-61.dll"
+  Delete "$INSTDIR\avutil-59.dll"
+  Delete "$INSTDIR\Uninstall.exe"
+
+  ; 5. Remove shortcuts and uninstall registry entry.
   Delete "$SMPROGRAMS\Aurora Music.lnk"
   Delete "$DESKTOP\Aurora Music.lnk"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   DeleteRegKey HKCU "${REGKEY}"
-  Delete "$INSTDIR\Uninstall.exe"
+
+  ; 6. Remove the now-empty installation directory (non-recursive so unrelated user files are safe).
   RMDir "$INSTDIR"
+
+  ; 7. Ask whether to also remove Aurora Music's own user data (default: No, preserving DPAPI data).
+  MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(STR_UNINST_REMOVE_DATA)" /SD IDNO IDNO keepUserData
+  ${If} $LOCALAPPDATA != ""
+    RMDir /r "$LOCALAPPDATA\AuroraMusicWindows"
+    RMDir /r "$LOCALAPPDATA\AuroraMusic"
+  ${EndIf}
+  ${If} $APPDATA != ""
+    RMDir /r "$APPDATA\AuroraMusic"
+  ${EndIf}
+  Delete "$TEMP\AuroraMusic-install.log"
+  Delete "$TEMP\AuroraMusic-update-*.exe"
+  keepUserData:
 SectionEnd

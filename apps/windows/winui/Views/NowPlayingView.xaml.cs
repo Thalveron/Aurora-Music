@@ -67,7 +67,7 @@ public sealed partial class NowPlayingView : UserControl
     private bool _wasLuminousStyle;
 
     private bool IsLuminousStyle =>
-        string.Equals(_settings?.PlayerLyricStyle, "LUMINOUS", StringComparison.OrdinalIgnoreCase);
+        !string.Equals(_settings?.PlayerLyricStyle, "DEFAULT", StringComparison.OrdinalIgnoreCase);
 
     public bool IsLightSurfaceActive => _palette.IsLightSurface;
 
@@ -887,7 +887,7 @@ public sealed partial class NowPlayingView : UserControl
     {
         var baseSize = _settings?.PlayerLyricFontSize > 0
             ? Math.Clamp(_settings.PlayerLyricFontSize, 12, 36)
-            : 18.0;
+            : 20.0;
         return Expanded ? Math.Max(20.0, baseSize + 1.5) : Math.Max(14.0, baseSize);
     }
 
@@ -953,7 +953,7 @@ public sealed partial class NowPlayingView : UserControl
         var baseFontSize = ResolveInactiveFontSize();
         var spacing = _settings?.PlayerLyricSpacing > 0
             ? Math.Clamp(_settings.PlayerLyricSpacing, 4, 32)
-            : 14.0;
+            : 20.0;
         if (Expanded) spacing = Math.Max(16.0, spacing);
         var align = ResolveLyricAlignment();
 

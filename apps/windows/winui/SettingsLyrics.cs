@@ -154,7 +154,7 @@ public sealed partial class MainWindow
             if (string.Equals(s.PlayerLyricStyle, value, StringComparison.OrdinalIgnoreCase))
                 styleCombo.SelectedIndex = styleCombo.Items.Count - 1;
         }
-        if (styleCombo.SelectedIndex < 0) styleCombo.SelectedIndex = 0;
+        if (styleCombo.SelectedIndex < 0) styleCombo.SelectedIndex = 1;
         styleCombo.SelectionChanged += async (_, _) =>
         {
             if (_buildingExtraSettings || _backend is null) return;
@@ -210,9 +210,9 @@ public sealed partial class MainWindow
             RowContent = align,
         });
         AddSettingsRow(_lyricsPageRows, LyricSliderRow(T("歌词字号", "Lyric font size"), "playerLyricFontSize",
-            12, 36, s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 18, " px"));
+            12, 36, s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 20, " px"));
         AddSettingsRow(_lyricsPageRows, LyricSliderRow(T("歌词行距", "Lyric line spacing"), "playerLyricSpacing",
-            4, 32, s.PlayerLyricSpacing > 0 ? s.PlayerLyricSpacing : 14, " px"));
+            4, 32, s.PlayerLyricSpacing > 0 ? s.PlayerLyricSpacing : 20, " px"));
         AddSettingsRow(_lyricsPageRows, LyricFollowCoverRow(
             T("跟随封面颜色", "Follow cover color"),
             T("自动提取当前专辑封面主色，柔和适配背景与歌词", "Automatically derives harmonious lyric colors from album artwork"),
@@ -426,11 +426,11 @@ public sealed partial class MainWindow
             "RIGHT" => TextAlignment.Right,
             _ => TextAlignment.Left,
         };
-        var panel = new StackPanel { Spacing = s.PlayerLyricSpacing > 0 ? s.PlayerLyricSpacing : 14 };
+        var panel = new StackPanel { Spacing = s.PlayerLyricSpacing > 0 ? s.PlayerLyricSpacing : 20 };
         panel.Children.Add(new TextBlock
         {
             Text = T("晚风穿过树影", "Evening breezes"),
-            FontSize = s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 18,
+            FontSize = s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 20,
             FontWeight = FontWeights.Bold,
             Foreground = new SolidColorBrush(sung),
             TextAlignment = align,
@@ -439,7 +439,7 @@ public sealed partial class MainWindow
         panel.Children.Add(new TextBlock
         {
             Text = T("星光落在窗前", "Starlight at the window"),
-            FontSize = s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 18,
+            FontSize = s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 20,
             Foreground = new SolidColorBrush(unsung),
             TextAlignment = align,
             TextWrapping = TextWrapping.Wrap,
@@ -471,7 +471,7 @@ public sealed partial class MainWindow
             font.Items.Add(new ComboBoxItem { Content = size + " px", Tag = size.ToString() });
             if (s.OverlayFontSize == size) font.SelectedIndex = font.Items.Count - 1;
         }
-        if (font.SelectedIndex < 0) font.SelectedIndex = 1;
+        if (font.SelectedIndex < 0) font.SelectedIndex = 2;
         font.SelectionChanged += async (_, _) =>
         {
             if (_buildingExtraSettings || _backend is null) return;
@@ -492,8 +492,8 @@ public sealed partial class MainWindow
         lines.SelectedIndex = s.OverlayLyricsStyle switch
         {
             "ONE_LINE" => 0,
-            "TWO_LINES_STAGGERED" => 2,
-            _ => 1,
+            "TWO_LINES" => 1,
+            _ => 2,
         };
         lines.SelectionChanged += async (_, _) =>
         {
@@ -589,7 +589,7 @@ public sealed partial class MainWindow
             Width = staggered ? 320 : double.NaN,
             Margin = new Thickness(18, 12, 18, 12),
         };
-        var previewFontSize = Math.Min(s.OverlayFontSize > 0 ? s.OverlayFontSize : 30, 30);
+        var previewFontSize = Math.Min(s.OverlayFontSize > 0 ? s.OverlayFontSize : 36, 30);
         panel.Children.Add(new TextBlock
         {
             Text = T("晚风穿过树影", "Evening breezes"),
@@ -648,21 +648,26 @@ public sealed partial class MainWindow
                 {
                     ["onlineLyrics"] = false,
                     ["onlineArtwork"] = false,
+                    ["playerLyricStyle"] = "LUMINOUS",
                     ["autoScroll"] = true,
+                    ["lyricWaveAnimation"] = true,
                     ["lyricAlign"] = "LEFT",
-                    ["playerLyricFontSize"] = 18,
-                    ["playerLyricSpacing"] = 14,
-                    ["playerLyricSung"] = -1,
-                    ["playerLyricUnsung"] = -1,
+                    ["playerLyricFontSize"] = 20,
+                    ["playerLyricSpacing"] = 20,
+                    ["playerLyricSung"] = 0xDB63FF,
+                    ["playerLyricUnsung"] = 0x09A8EC,
                     ["playerLyricFollowCover"] = true,
                     ["overlayLyricFollowCover"] = true,
-                    ["overlayFontSize"] = 30,
-                    ["overlayLyricsStyle"] = "TWO_LINES",
+                    ["overlay"] = false,
+                    ["overlayLocked"] = false,
+                    ["overlayFontSize"] = 36,
+                    ["overlayLyricsStyle"] = "TWO_LINES_STAGGERED",
                     ["overlayBackgroundOpacity"] = 0.0f,
                     ["overlayTextOpacity"] = 1.0f,
                     ["sung"] = 0xFFFFFF,
-                    ["unsung"] = 0xA8B6C8,
+                    ["unsung"] = 0x7418FC,
                 }, SettingsChangeKind.Lyrics | SettingsChangeKind.Overlay);
+                await SyncDesktopLyricsAsync(false);
                 BuildLyricsSettingsPage();
             }, "SettingsLyrics.Reset");
         };

@@ -1389,7 +1389,7 @@ public sealed partial class MainWindow : Window
     private LinearGradientBrush? _insetLeftBrush;
     private LinearGradientBrush? _insetRightBrush;
 
-    private bool IsGlobalCoverBackgroundEnabled => _playbackSettings?.GlobalCoverBackground == true;
+    private bool IsGlobalCoverBackgroundEnabled => _playbackSettings?.GlobalCoverBackground ?? true;
 
     private bool ShouldUseDynamicCoverShell()
     {
@@ -4115,8 +4115,8 @@ public sealed partial class MainWindow : Window
             {
                 ("靠左", "LEFT"), ("居中", "CENTER"), ("靠右", "RIGHT"),
             }, s.LyricAlign, "lyricAlign"));
-            LyricBehaviorHost.Children.Add(SettingsSlider("歌词字号", 12, 36, s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 18, "playerLyricFontSize"));
-            LyricBehaviorHost.Children.Add(SettingsSlider("歌词行距", 4, 32, s.PlayerLyricSpacing > 0 ? s.PlayerLyricSpacing : 12, "playerLyricSpacing"));
+            LyricBehaviorHost.Children.Add(SettingsSlider("歌词字号", 12, 36, s.PlayerLyricFontSize > 0 ? s.PlayerLyricFontSize : 20, "playerLyricFontSize"));
+            LyricBehaviorHost.Children.Add(SettingsSlider("歌词行距", 4, 32, s.PlayerLyricSpacing > 0 ? s.PlayerLyricSpacing : 20, "playerLyricSpacing"));
 
             LyricBehaviorHost.Children.Add(SectionLabel("歌词颜色"));
             LyricBehaviorHost.Children.Add(SettingsColor("已唱歌词颜色", s.Sung, "sung"));
@@ -4131,7 +4131,7 @@ public sealed partial class MainWindow : Window
             }, s.OverlayFontSize.ToString(), "overlayFontSize"));
             LyricBehaviorHost.Children.Add(SettingsCombo("歌词行数", new[]
             {
-                ("单行", "ONE_LINE"), ("双行", "TWO_LINES"),
+                ("单行", "ONE_LINE"), ("双行", "TWO_LINES"), ("上下行错落", "TWO_LINES_STAGGERED"),
             }, s.OverlayLyricsStyle, "overlayLyricsStyle"));
             LyricBehaviorHost.Children.Add(SettingsSlider("桌面歌词背景透明度", 0, 1, s.OverlayBackgroundOpacity, "overlayBackgroundOpacity", 0.05, true));
             LyricBehaviorHost.Children.Add(SettingsSlider("桌面歌词文字透明度", 0, 1, s.OverlayTextOpacity, "overlayTextOpacity", 0.05, true));
@@ -4202,14 +4202,21 @@ public sealed partial class MainWindow : Window
                 {
                     await _backend.PatchPlaybackSettingsAsync(new Dictionary<string, object?>
                     {
-                        ["playerLyricFontSize"] = 18,
-                        ["playerLyricSpacing"] = 12,
-                        ["overlayFontSize"] = 30,
-                        ["overlayLyricsStyle"] = "TWO_LINES",
+                        ["playerLyricStyle"] = "LUMINOUS",
+                        ["playerLyricFontSize"] = 20,
+                        ["playerLyricSpacing"] = 20,
+                        ["playerLyricFollowCover"] = true,
+                        ["overlayLyricFollowCover"] = true,
+                        ["overlay"] = false,
+                        ["overlayLocked"] = false,
+                        ["overlayFontSize"] = 36,
+                        ["overlayLyricsStyle"] = "TWO_LINES_STAGGERED",
                         ["overlayBackgroundOpacity"] = 0.0f,
                         ["overlayTextOpacity"] = 1.0f,
                         ["autoScroll"] = true,
-                        ["lyricAlign"] = "CENTER",
+                        ["lyricWaveAnimation"] = true,
+                        ["lyricAlign"] = "LEFT",
+                        ["onlineArtwork"] = false,
                     });
                 }
                 catch (Exception ex) { AppLogger.Warn("MainWindow.ResetPlaybackDefaults", ex.Message); }

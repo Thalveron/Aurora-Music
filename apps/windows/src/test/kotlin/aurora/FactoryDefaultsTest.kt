@@ -26,7 +26,7 @@ class FactoryDefaultsTest {
         assertEquals("", session.backgroundFile)
         assertEquals(0.3f, session.backgroundDim)
         assertEquals(10.0f, session.backgroundBlur)
-        assertFalse(session.globalCoverBackground)
+        assertTrue(session.globalCoverBackground)
         assertEquals(FactoryDefaults.DEFAULT_HIDDEN_PAGES, session.hiddenPages)
         assertEquals(FactoryDefaults.DEFAULT_NAV_ORDER, session.navOrder)
         assertTrue(session.hiddenHome.isEmpty())
@@ -37,19 +37,25 @@ class FactoryDefaultsTest {
         assertEquals("flac", session.format)
         assertEquals(8192, session.cacheLimitMb)
         assertEquals(100, session.volume)
-        assertTrue(session.overlay)
+        assertFalse(session.overlay)
         assertEquals(OverlayLyricsStyle.TWO_LINES_STAGGERED, session.overlayLyricsStyle)
         assertEquals(36, session.overlayFontSize)
         assertEquals(700, session.overlayWidth)
-        assertTrue(session.overlayLocked)
+        assertFalse(session.overlayLocked)
         assertEquals(Int.MIN_VALUE, session.overlayX)
         assertEquals(Int.MIN_VALUE, session.overlayY)
         assertEquals(0x7418FC, session.unsung)
         assertEquals("LUMINOUS", session.playerLyricStyle)
+        assertTrue(session.autoScroll)
+        assertTrue(session.lyricWaveAnimation)
+        assertEquals(Align.LEFT, session.lyricAlign)
         assertEquals(20, session.playerLyricFontSize)
         assertEquals(20, session.playerLyricSpacing)
         assertEquals(0xDB63FF, session.playerLyricSung)
         assertEquals(0x09A8EC, session.playerLyricUnsung)
+        assertTrue(session.playerLyricFollowCover)
+        assertTrue(session.overlayLyricFollowCover)
+        assertFalse(session.onlineArtwork)
         assertEquals(FactoryDefaults.DEFAULT_SHORTCUTS, session.shortcuts)
 
         // Privacy redline: zero personal, server, local-path, or machine-specific state.
@@ -136,6 +142,18 @@ class FactoryDefaultsTest {
             backgroundFile = "mine.png",
             accounts = listOf(Account("https://my.example", "me")),
             folders = listOf("/my/music"),
+            overlay = true,
+            overlayLocked = true,
+            onlineArtwork = true,
+            globalCoverBackground = false,
+            playerLyricStyle = "DEFAULT",
+            lyricAlign = Align.CENTER,
+            playerLyricFontSize = 16,
+            playerLyricSpacing = 10,
+            overlayFontSize = 24,
+            overlayLyricsStyle = OverlayLyricsStyle.ONE_LINE,
+            playerLyricFollowCover = false,
+            overlayLyricFollowCover = false,
         )
         SessionFile(path).write(original)
 
@@ -144,7 +162,42 @@ class FactoryDefaultsTest {
         assertEquals("mine.png", read.backgroundFile)
         assertEquals(original.accounts, read.accounts)
         assertEquals(original.folders, read.folders)
+        assertTrue(read.overlay)
+        assertTrue(read.overlayLocked)
+        assertTrue(read.onlineArtwork)
+        assertFalse(read.globalCoverBackground)
+        assertEquals("DEFAULT", read.playerLyricStyle)
+        assertEquals(Align.CENTER, read.lyricAlign)
+        assertEquals(16, read.playerLyricFontSize)
+        assertEquals(10, read.playerLyricSpacing)
+        assertEquals(24, read.overlayFontSize)
+        assertEquals(OverlayLyricsStyle.ONE_LINE, read.overlayLyricsStyle)
+        assertFalse(read.playerLyricFollowCover)
+        assertFalse(read.overlayLyricFollowCover)
         assertFalse(read.accounts.isEmpty())
         assertNotNull(read.folders.firstOrNull())
+    }
+
+    @Test fun freshProfileRoundTripsAllFactoryDefaultsThroughDisk() {
+        val path = temp.root.resolve("fresh-roundtrip.json").toPath()
+        val store = SessionFile(path)
+        val fresh = store.read()
+        store.write(fresh)
+        val reloaded = store.read()
+
+        assertFalse(reloaded.overlay)
+        assertFalse(reloaded.overlayLocked)
+        assertFalse(reloaded.onlineArtwork)
+        assertEquals("LUMINOUS", reloaded.playerLyricStyle)
+        assertTrue(reloaded.autoScroll)
+        assertTrue(reloaded.lyricWaveAnimation)
+        assertEquals(Align.LEFT, reloaded.lyricAlign)
+        assertEquals(20, reloaded.playerLyricFontSize)
+        assertEquals(20, reloaded.playerLyricSpacing)
+        assertEquals(36, reloaded.overlayFontSize)
+        assertEquals(OverlayLyricsStyle.TWO_LINES_STAGGERED, reloaded.overlayLyricsStyle)
+        assertTrue(reloaded.globalCoverBackground)
+        assertTrue(reloaded.playerLyricFollowCover)
+        assertTrue(reloaded.overlayLyricFollowCover)
     }
 }

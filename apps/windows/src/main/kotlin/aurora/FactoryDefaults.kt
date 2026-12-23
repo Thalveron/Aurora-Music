@@ -74,17 +74,17 @@ internal object FactoryDefaults {
         language = language,
         titleAlign = Align.CENTER,
 
-        // Plain dark background by default; blur/dim values ready if user picks a custom wallpaper.
+        // Plain dark background by default; global cover backdrop follows playing track.
         backgroundMode = Backdrop.PLAIN,
         backgroundFile = backgroundFile,
         backgroundDim = 0.3f,
         backgroundBlur = 10.0f,
-        globalCoverBackground = false,
+        globalCoverBackground = true,
 
         // Current lyrics and desktop overlay preferences (screen coordinates stay automatic).
-        overlay = true,
+        overlay = false,
         overlayFontSize = 36,
-        overlayLocked = true,
+        overlayLocked = false,
         overlayLyricsStyle = OverlayLyricsStyle.TWO_LINES_STAGGERED,
         overlayWidth = 700,
         overlayX = Int.MIN_VALUE,
@@ -126,7 +126,7 @@ internal object FactoryDefaults {
         checkTraySec = 60,
 
         // Current online/library presentation choices.
-        onlineArtwork = true,
+        onlineArtwork = false,
         shortcuts = DEFAULT_SHORTCUTS,
         hiddenPages = DEFAULT_HIDDEN_PAGES,
         navOrder = DEFAULT_NAV_ORDER,

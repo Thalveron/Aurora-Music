@@ -328,8 +328,8 @@ public sealed class DesktopLyricsWindow
         _dpi = Math.Max(96f, GetDpiForWindow(_hwnd));
         var scale = _dpi / 96f;
 
-        var fontSize = _settings?.OverlayFontSize > 0 ? _settings.OverlayFontSize : 30;
-        var style = _settings?.OverlayLyricsStyle ?? "TWO_LINES";
+        var fontSize = _settings?.OverlayFontSize > 0 ? _settings.OverlayFontSize : 36;
+        var style = string.IsNullOrWhiteSpace(_settings?.OverlayLyricsStyle) ? "TWO_LINES_STAGGERED" : _settings.OverlayLyricsStyle;
         var singleLine = style == "ONE_LINE";
 
         var work = GetCurrentMonitorWorkArea(_hwnd);
@@ -451,10 +451,10 @@ public sealed class DesktopLyricsWindow
 
         if (_renderTarget is null || _dibBits == IntPtr.Zero) return;
 
-        var fontSize = _settings?.OverlayFontSize > 0 ? _settings.OverlayFontSize : 30;
+        var fontSize = _settings?.OverlayFontSize > 0 ? _settings.OverlayFontSize : 36;
         var textOpacity = _liveTextOpacity ?? Math.Clamp(_settings?.OverlayTextOpacity ?? 1.0f, 0f, 1f);
         var bgOpacity = _liveBgOpacity ?? Math.Clamp(_settings?.OverlayBackgroundOpacity ?? 0f, 0f, 1f);
-        var style = _settings?.OverlayLyricsStyle ?? "TWO_LINES";
+        var style = string.IsNullOrWhiteSpace(_settings?.OverlayLyricsStyle) ? "TWO_LINES_STAGGERED" : _settings.OverlayLyricsStyle;
         var locked = _settings?.OverlayLocked == true;
         var showHoverChrome = _mouseInside && !locked;
 

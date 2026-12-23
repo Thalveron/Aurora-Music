@@ -108,7 +108,7 @@ public sealed class LyricsSessionStore
     public async Task SyncColorsFromCoverAsync(string coverKey, string coverPath, PlaybackSettingsDto? settings, bool force = false)
     {
         var follow = settings?.PlayerLyricFollowCover != false;
-        var isLuminous = string.Equals(settings?.PlayerLyricStyle, "LUMINOUS", StringComparison.OrdinalIgnoreCase);
+        var isLuminous = !string.Equals(settings?.PlayerLyricStyle, "DEFAULT", StringComparison.OrdinalIgnoreCase);
         var key = $"{coverKey}|{follow}|{isLuminous}|{settings?.PlayerLyricSung}|{settings?.PlayerLyricUnsung}";
         if (!force && key == _colorCoverKey) return;
         _colorCoverKey = key;

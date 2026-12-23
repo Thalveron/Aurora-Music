@@ -68,6 +68,23 @@ WINUI_PRUNE_PATTERNS = [
     "AuroraWinUI.pdb",
 ]
 WINUI_PRUNE_DIRS = ["NpuDetect"]
+# Recursive prune patterns for debug symbols, XML docs, and orphaned satellite
+# resource DLLs whose parent WPF/Designer assemblies were already pruned above.
+WINUI_PRUNE_RECURSIVE_PATTERNS = [
+    "*.pdb",
+    "*.xml",
+    "PresentationFramework.resources.dll",
+    "PresentationCore.resources.dll",
+    "PresentationUI.resources.dll",
+    "ReachFramework.resources.dll",
+    "WindowsBase.resources.dll",
+    "System.Xaml.resources.dll",
+    "System.Windows.Controls.Ribbon.resources.dll",
+    "System.Windows.Forms.Design.resources.dll",
+    "System.Windows.Input.Manipulations.resources.dll",
+    "WindowsFormsIntegration.resources.dll",
+    "Microsoft.VisualBasic.Forms.resources.dll",
+]
 
 # The WinUI client talks to the headless Kotlin backend (coroutines, serialization,
 # JNA for libmpv/DPAPI, JSch for SFTP, and jaudiotagger for audio tags).
@@ -99,6 +116,12 @@ def prune_winui(root):
     freed = 0
     for pattern in WINUI_PRUNE_PATTERNS:
         for path in list(root.glob(pattern)):
+            if path.is_file():
+                freed += path.stat().st_size
+                path.unlink()
+                removed += 1
+    for pattern in WINUI_PRUNE_RECURSIVE_PATTERNS:
+        for path in list(root.rglob(pattern)):
             if path.is_file():
                 freed += path.stat().st_size
                 path.unlink()

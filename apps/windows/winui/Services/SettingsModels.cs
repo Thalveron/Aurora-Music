@@ -16,23 +16,23 @@ public sealed class PlaybackSettingsDto
     public string StatsSource { get; init; } = "merged";
     public bool MergeVersions { get; init; }
     public string VersionPreference { get; init; } = "highest";
-    public string LyricAlign { get; init; } = "CENTER";
-    public bool AutoScroll { get; init; }
+    public string LyricAlign { get; init; } = "LEFT";
+    public bool AutoScroll { get; init; } = true;
     public bool LyricWaveAnimation { get; init; } = true;
     public bool OnlineLyrics { get; init; }
     public bool OnlineArtwork { get; init; }
-    public int PlayerLyricFontSize { get; init; }
-    public int PlayerLyricSpacing { get; init; }
+    public int PlayerLyricFontSize { get; init; } = 20;
+    public int PlayerLyricSpacing { get; init; } = 20;
     public int PlayerLyricSung { get; init; } = -1;
     public int PlayerLyricUnsung { get; init; } = -1;
     public bool PlayerLyricFollowCover { get; init; } = true;
     public bool OverlayLyricFollowCover { get; init; } = true;
-    public string PlayerLyricStyle { get; init; } = "DEFAULT";
+    public string PlayerLyricStyle { get; init; } = "LUMINOUS";
     public int Sung { get; init; } = 0xFFFFFF;
     public int Unsung { get; init; } = 0xA8B6C8;
     public bool Overlay { get; init; }
-    public int OverlayFontSize { get; init; }
-    public string OverlayLyricsStyle { get; init; } = "TWO_LINES";
+    public int OverlayFontSize { get; init; } = 36;
+    public string OverlayLyricsStyle { get; init; } = "TWO_LINES_STAGGERED";
     public float OverlayBackgroundOpacity { get; init; }
     public float OverlayTextOpacity { get; init; }
     public bool OverlayLocked { get; init; }
@@ -49,7 +49,7 @@ public sealed class PlaybackSettingsDto
     public bool CloseToTray { get; init; } = true;
     public bool CrossfadeEnabled { get; init; }
     public double CrossfadeSeconds { get; init; } = 1.5;
-    public bool GlobalCoverBackground { get; init; } = false;
+    public bool GlobalCoverBackground { get; init; } = true;
     public string ActiveAudioEngine { get; init; } = "LIBMPV";
     public IReadOnlyList<LyricSourceDto> LyricSources { get; init; } = Array.Empty<LyricSourceDto>();
     public MpvSettingsDto Mpv { get; init; } = new();
@@ -68,23 +68,23 @@ public sealed class PlaybackSettingsDto
         StatsSource = string.IsNullOrWhiteSpace(Text(root, "statsSource")) ? "merged" : Text(root, "statsSource"),
         MergeVersions = Bool(root, "mergeVersions"),
         VersionPreference = string.IsNullOrWhiteSpace(Text(root, "versionPreference")) ? "highest" : Text(root, "versionPreference"),
-        LyricAlign = Text(root, "lyricAlign"),
-        AutoScroll = Bool(root, "autoScroll"),
+        LyricAlign = string.IsNullOrWhiteSpace(Text(root, "lyricAlign")) ? "LEFT" : Text(root, "lyricAlign"),
+        AutoScroll = BoolOrDefault(root, "autoScroll", true),
         LyricWaveAnimation = BoolOrDefault(root, "lyricWaveAnimation", true),
         OnlineLyrics = Bool(root, "onlineLyrics"),
         OnlineArtwork = Bool(root, "onlineArtwork"),
-        PlayerLyricFontSize = Int(root, "playerLyricFontSize"),
-        PlayerLyricSpacing = Int(root, "playerLyricSpacing"),
+        PlayerLyricFontSize = IntOrDefault(root, "playerLyricFontSize", 20),
+        PlayerLyricSpacing = IntOrDefault(root, "playerLyricSpacing", 20),
         PlayerLyricSung = Int(root, "playerLyricSung"),
         PlayerLyricUnsung = Int(root, "playerLyricUnsung"),
         PlayerLyricFollowCover = BoolOrDefault(root, "playerLyricFollowCover", true),
         OverlayLyricFollowCover = BoolOrDefault(root, "overlayLyricFollowCover", true),
-        PlayerLyricStyle = Text(root, "playerLyricStyle").ToUpperInvariant() == "LUMINOUS" ? "LUMINOUS" : "DEFAULT",
+        PlayerLyricStyle = string.Equals(Text(root, "playerLyricStyle"), "DEFAULT", StringComparison.OrdinalIgnoreCase) ? "DEFAULT" : "LUMINOUS",
         Sung = Int(root, "sung"),
         Unsung = Int(root, "unsung"),
         Overlay = Bool(root, "overlay"),
-        OverlayFontSize = Int(root, "overlayFontSize"),
-        OverlayLyricsStyle = Text(root, "overlayLyricsStyle"),
+        OverlayFontSize = IntOrDefault(root, "overlayFontSize", 36),
+        OverlayLyricsStyle = string.IsNullOrWhiteSpace(Text(root, "overlayLyricsStyle")) ? "TWO_LINES_STAGGERED" : Text(root, "overlayLyricsStyle"),
         OverlayBackgroundOpacity = Float(root, "overlayBackgroundOpacity"),
         OverlayTextOpacity = Float(root, "overlayTextOpacity"),
         OverlayLocked = Bool(root, "overlayLocked"),
@@ -101,7 +101,7 @@ public sealed class PlaybackSettingsDto
         CloseToTray = BoolOrDefault(root, "closeToTray", true),
         CrossfadeEnabled = Bool(root, "crossfadeEnabled"),
         CrossfadeSeconds = root.TryGetProperty("crossfadeSeconds", out var cf) && cf.ValueKind == JsonValueKind.Number && cf.TryGetDouble(out var cfv) ? cfv : 1.5,
-        GlobalCoverBackground = BoolOrDefault(root, "globalCoverBackground", false),
+        GlobalCoverBackground = BoolOrDefault(root, "globalCoverBackground", true),
         ActiveAudioEngine = Text(root, "activeAudioEngine"),
         LyricSources = ReadLyricSources(root),
         Mpv = MpvSettingsDto.From(root),
@@ -119,6 +119,8 @@ public sealed class PlaybackSettingsDto
             : fallback;
     private static int Int(JsonElement e, string n) =>
         e.TryGetProperty(n, out var v) && v.TryGetInt32(out var i) ? i : 0;
+    private static int IntOrDefault(JsonElement e, string n, int fallback) =>
+        e.TryGetProperty(n, out var v) && v.TryGetInt32(out var i) && i > 0 ? i : fallback;
     private static IReadOnlyDictionary<string, string> ReadDictionary(JsonElement e, string n)
     {
         var result = new Dictionary<string, string>();
