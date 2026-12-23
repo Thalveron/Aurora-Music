@@ -8,6 +8,7 @@
 
 [![Release](https://img.shields.io/github/v/release/Thalveron/Aurora-Music?style=flat-square&label=Release&color=22C55E)](https://github.com/Thalveron/Aurora-Music/releases)
 [![Windows](https://img.shields.io/badge/Windows-WinUI%203%20%2B%20libmpv-0078D4?style=flat-square)](apps/windows)
+[![Languages](https://img.shields.io/badge/Languages-19-6366F1?style=flat-square)](#supported-languages-19)
 [![Together](https://img.shields.io/badge/Together%20Server-Go%20%2F%20Docker-00ADD8?style=flat-square)](together-server)
 [![License](https://img.shields.io/badge/License-Apache--2.0-orange?style=flat-square)](LICENSE)
 
@@ -42,6 +43,20 @@ Aurora Music is a modern desktop music player built for listeners who manage loc
   - Multi-source lyrics (embedded tags, local `.lrc`, server lyrics, and HTTPS-enforced online lyric sources) with word-by-word karaoke sweep and a lockable, always-on-top desktop lyrics overlay.
 - **Sandboxed Plugin Host (QuickJS)**
   - Isolated QuickJS runtime for community-provided online library plugins. **Aurora Music is a neutral plugin host and ships with zero built-in third-party scraper scripts.**
+
+---
+
+## Supported Languages (19)
+
+Aurora Music includes full interface and installer localization across **19 languages** with instant live switching (no restart required):
+
+| | | | |
+|---|---|---|---|
+| English (`en`) | Simplified Chinese (`zh-CN`) | Traditional Chinese — Taiwan (`zh-TW`) | Traditional Chinese — Hong Kong (`zh-HK`) |
+| Japanese (`ja`) | Korean (`ko`) | German (`de`) | French (`fr`) |
+| Spanish (`es`) | Italian (`it`) | Dutch (`nl`) | Polish (`pl`) |
+| Portuguese — Brazil (`pt-BR`) | Portuguese — Portugal (`pt-PT`) | Russian (`ru`) | Ukrainian (`uk`) |
+| Czech (`cs`) | Swedish (`sv`) | Hungarian (`hu`) | |
 
 ---
 
