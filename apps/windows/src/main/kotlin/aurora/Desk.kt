@@ -305,6 +305,10 @@ internal class Desk(val file: SessionFile) {
         const val SHORT_TRACK_END_MIN_PLAY_MS = 500L
         /** Cooldown preventing repeated Recent Plays churn when re-tuning the same radio station. */
         const val RADIO_RECENT_DEBOUNCE_MS = 30_000L
+        /** Buffering duration threshold before logging stall diagnostics and attempting cache failover. */
+        const val BUFFERING_WARN_MS = 5_000L
+        /** Maximum automatic buffering-to-cache failovers per track to prevent retry loops. */
+        const val MAX_BUFFERING_FAILOVERS_PER_TRACK = 2
     }
 
     private fun recordRecentHistory(song: Track, now: Long): Session {
@@ -478,6 +482,10 @@ internal class Desk(val file: SessionFile) {
     @Volatile private var fadeJob: kotlinx.coroutines.Job? = null
     @Volatile private var fadeToken = 0
     private var playingDesyncSinceMs = 0L
+    private var bufferingSinceMs = 0L
+    private var bufferingLoggedForGen = -1
+    private var bufferingFailoverCount = 0
+    private var bufferingFailoverTrackKey = ""
 
     /** Cancels any active fade coroutine and immediately restores real output volume to targetVolume. */
     @Synchronized fun cancelFadeAndRestoreVolume(restoreOutput: Boolean = true) {
@@ -2526,6 +2534,12 @@ internal class Desk(val file: SessionFile) {
         playing = !paused
         seekable = false
         mpvSerial = -1
+        bufferingSinceMs = 0L
+        bufferingLoggedForGen = -1
+        if (!recovering || song.key != bufferingFailoverTrackKey) {
+            bufferingFailoverCount = 0
+            bufferingFailoverTrackKey = song.key
+        }
         length = song.durationMs.coerceAtLeast(0L)
         position = resumeAt
         drag = null
@@ -3042,6 +3056,7 @@ internal class Desk(val file: SessionFile) {
         }
         when (p.state) {
             PlaybackState.ENDED -> {
+                bufferingSinceMs = 0L
                 // A server stream can report ENDED early when the connection drops. If the
                 // complete cache exists, finish the song from it instead of advancing.
                 val endedSong = session.queue.getOrNull(session.index)
@@ -3077,6 +3092,7 @@ internal class Desk(val file: SessionFile) {
                 return
             }
             PlaybackState.ERROR -> {
+                bufferingSinceMs = 0L
                 // A completed cache can take over when the live stream dies because the
                 // server went away. The track metadata, cover, lyrics and queue stay as-is.
                 val failedSong = session.queue.getOrNull(session.index)
@@ -3116,7 +3132,64 @@ internal class Desk(val file: SessionFile) {
                 }
                 return
             }
+            PlaybackState.BUFFERING -> {
+                if (!playing) {
+                    bufferingSinceMs = 0L
+                    return
+                }
+                if (bufferingSinceMs == 0L) {
+                    bufferingSinceMs = now
+                }
+                val stalledMs = now - bufferingSinceMs
+                if (stalledMs >= BUFFERING_WARN_MS) {
+                    val activeSong = session.queue.getOrNull(session.index)
+                    if (bufferingLoggedForGen != generation) {
+                        bufferingLoggedForGen = generation
+                        DiagLogger.warnThrottled(
+                            "desk-buffering-stall",
+                            "Playback",
+                            "Stream buffering stalled for ${stalledMs}ms (track=${activeSong?.title.orEmpty()}, source=${DiagLogger.redactSource(activeSong?.source.orEmpty())}, pos=$position, len=$length, cached=$cachedPlayback)",
+                        )
+                    }
+                    if (!cachedPlayback &&
+                        activeSong != null &&
+                        activeSong.source.isNotEmpty() &&
+                        !activeSong.isPluginTrack &&
+                        activeSong.streamUrl.isEmpty() &&
+                        bufferingFailoverCount < MAX_BUFFERING_FAILOVERS_PER_TRACK
+                    ) {
+                        val cached = audioCache.cachedFile(activeSong, session.bitrate, session.format)
+                        if (cached != null) {
+                            val resumePos = maxOf(position, p.time)
+                            bufferingFailoverTrackKey = activeSong.key
+                            bufferingFailoverCount++
+                            bufferingSinceMs = 0L
+                            DiagLogger.warn(
+                                "Playback",
+                                "Buffering stall failover to local audio cache (attempt=$bufferingFailoverCount/$MAX_BUFFERING_FAILOVERS_PER_TRACK, pos=$resumePos)",
+                            )
+                            notify(
+                                tr(
+                                    "网络缓冲较慢，已自动切换到本地缓存继续播放",
+                                    "Slow network buffering; switched to local cached audio",
+                                ),
+                            )
+                            if (player === p) player = null
+                            loaded = false; playing = false; seekable = false; mpvSerial = -1
+                            engine.launch {
+                                openGate.withLock {
+                                    closeEngineSafely(p)
+                                }
+                            }
+                            start(session.index, resumePos, recovering = true)
+                            return
+                        }
+                    }
+                }
+                return
+            }
             PlaybackState.PLAYING, PlaybackState.PAUSED -> {
+                bufferingSinceMs = 0L
                 if (autoRetryAttempt > 0) clearAutoRetry()
                 p.syncStartupVolume()
                 length = p.length; seekable = p.seekable

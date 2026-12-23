@@ -212,6 +212,17 @@ public sealed partial class MainWindow
         {
             return CallWindowProc(previousProc, hWnd, message, wParam, lParam);
         }
+        if (message == WM_ENDSESSION && wParam != IntPtr.Zero)
+        {
+            _allowClose = true;
+            CleanupOnExit();
+            return CallWindowProc(previousProc, hWnd, message, wParam, lParam);
+        }
+        if (message == WM_CLOSE && !_allowClose && ShouldCloseToTray())
+        {
+            HideToTrayCore("WM_CLOSE");
+            return IntPtr.Zero;
+        }
         if (message == WM_ERASEBKGND && wParam != IntPtr.Zero)
         {
             // WinAppSDK positions DesktopChildSiteBridge at y=1 under ExtendsContentIntoTitleBar=true,
@@ -365,6 +376,7 @@ public sealed partial class MainWindow
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hWnd);
 
+    private const int SW_HIDE = 0;
     private const int SW_SHOWNORMAL = 1;
     private const int SW_SHOW = 5;
     private const int SW_RESTORE = 9;
@@ -421,6 +433,8 @@ public sealed partial class MainWindow
     [DllImport("gdi32.dll")]
     private static extern uint GetPixel(IntPtr dc, int x, int y);
 
+    private const uint WM_CLOSE = 0x0010;
+    private const uint WM_ENDSESSION = 0x0016;
     private const uint WM_CANCELMODE = 0x001F;
     private const uint WM_NCMOUSEMOVE = 0x00A0;
     private const uint WM_NCMOUSELEAVE = 0x02A2;

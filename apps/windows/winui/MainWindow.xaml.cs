@@ -405,25 +405,17 @@ public sealed partial class MainWindow : Window
     private void AppWindow_Closing(AppWindow sender, AppWindowClosingEventArgs args)
     {
         if (_allowClose || IsCleaningUp) return;
-        if (_playbackSettings?.CloseToTray == true)
+        if (ShouldCloseToTray())
         {
             // Minimize to notification tray (removed from taskbar) and keep playback alive.
             args.Cancel = true;
-            _userHiddenToTray = true;
-            try
-            {
-                ResetTitleBarButtonStates();
-                AppWindow.Hide();
-                ResetTitleBarButtonStates();
-                UpdateUiActive();
-            }
-            catch (Exception ex)
-            {
-                AppLogger.Warn("MainWindow.Closing", "Hide to tray failed", ex);
-            }
+            HideToTrayCore("AppWindow.Closing");
         }
         else
         {
+            AppLogger.Diag(
+                "MainWindow.Closing",
+                $"Exiting on window close (closeToTray=false, settingsLoaded={_playbackSettings is not null})");
             _allowClose = true;
             // Clean up resources before WinUI destroys the window, but never call Application.Current.Exit()
             // synchronously inside AppWindow.Closing (which tears down CoreMessagingXP while Closing is active).

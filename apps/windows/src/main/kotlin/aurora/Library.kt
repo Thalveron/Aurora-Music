@@ -278,7 +278,7 @@ data class Session(val queue: List<Track> = emptyList(), val index: Int = 0, val
                    val hiddenPages: Set<String> = emptySet(), val navOrder: List<String> = emptyList(), val hiddenHome: Set<HomeSection> = emptySet(), val onlineArtwork: Boolean = true, val shortcuts: Map<String, String> = emptyMap(),
                    val overlayX: Int = Int.MIN_VALUE, val overlayY: Int = Int.MIN_VALUE, val overlayWidth: Int = 720,
                    val overlayFontSize: Int = 30, val overlayLocked: Boolean = false,
-                   val closeToTray: Boolean = false,
+                   val closeToTray: Boolean = true,
                    val crossfadeEnabled: Boolean = false, val crossfadeSeconds: Float = 1.5f,
                    val overlayBackgroundOpacity: Float = 0f, val overlayTextOpacity: Float = 1f,
                    val overlayLyricsStyle: OverlayLyricsStyle = OverlayLyricsStyle.TWO_LINES,

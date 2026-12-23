@@ -276,4 +276,59 @@ class SecurityTest {
         }
     }
 
+    @Test fun serverStreamProxyUsesHttp11AndAbortsStalledUpstreamRead() {
+        assertEquals(java.net.http.HttpClient.Version.HTTP_1_1, streamHttpNoRedirect.version())
+        assertEquals(java.net.http.HttpClient.Redirect.NEVER, streamHttpNoRedirect.followRedirects())
+
+        val releaseUpstream = java.util.concurrent.CountDownLatch(1)
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/stall") { ex ->
+            ex.responseHeaders.set("Content-Type", "audio/flac")
+            // Claim 1 MiB, send only 16 bytes, then stall to simulate a half-open upstream connection.
+            ex.sendResponseHeaders(200, 1024L * 1024L)
+            try {
+                ex.responseBody.write(ByteArray(16) { 0x42 })
+                ex.responseBody.flush()
+                releaseUpstream.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                // Expected when watchdog closes the upstream connection.
+            } finally {
+                try { ex.close() } catch (_: Exception) {}
+            }
+        }
+        server.executor = java.util.concurrent.Executors.newCachedThreadPool()
+        server.start()
+        val proxy = ServerStreamProxy(httpClient = streamHttpNoRedirect, readIdleTimeoutMs = 350L)
+        try {
+            val proxyUrl = proxy.register(ServerStreamTarget("http://127.0.0.1:${server.address.port}/stall"))
+            val started = System.nanoTime()
+            val conn = java.net.URI(proxyUrl).toURL().openConnection() as java.net.HttpURLConnection
+            conn.connectTimeout = 2000
+            conn.readTimeout = 4000
+            assertEquals(200, conn.responseCode)
+            val received = java.io.ByteArrayOutputStream()
+            try {
+                conn.inputStream.use { input ->
+                    val buf = ByteArray(1024)
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        received.write(buf, 0, n)
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                // Aborted prematurely by proxy watchdog (expected for partial fixed-length stream).
+            } finally {
+                conn.disconnect()
+            }
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+            assertEquals(16, received.size(), "Initial chunk before stall should have been forwarded")
+            assertTrue(elapsedMs < 2500L, "Watchdog must abort stalled upstream read promptly, took ${elapsedMs}ms")
+        } finally {
+            releaseUpstream.countDown()
+            proxy.close()
+            server.stop(0)
+        }
+    }
+
 }

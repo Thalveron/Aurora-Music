@@ -31,7 +31,8 @@ public sealed record StartupThemeSnapshot(
     IReadOnlyList<string>? NavOrder,
     bool IsDark,
     ThemePalette Palette,
-    RecessedShellColors Recessed);
+    RecessedShellColors Recessed,
+    bool CloseToTray = true);
 
 public static class StartupThemeService
 {
@@ -74,7 +75,8 @@ public static class StartupThemeService
             NavOrder: null,
             IsDark: palette.Dark,
             Palette: palette,
-            Recessed: recessed);
+            Recessed: recessed,
+            CloseToTray: true);
     }
 
     /// <summary>
@@ -93,6 +95,7 @@ public static class StartupThemeService
         var selectionHex = "";
         var sidebarIconStyle = "COLORED";
         var hasCustomBg = false;
+        var closeToTray = true;
         IReadOnlyList<string>? hiddenPages = null;
         IReadOnlyList<string>? navOrder = null;
 
@@ -127,6 +130,11 @@ public static class StartupThemeService
                     || !string.IsNullOrWhiteSpace(ReadString(root, "backgroundVideoUrl"));
                 hiddenPages = ReadStringList(root, "hiddenPages");
                 navOrder = ReadStringList(root, "navOrder");
+                if (root.TryGetProperty("closeToTray", out var ctt) &&
+                    (ctt.ValueKind == JsonValueKind.True || ctt.ValueKind == JsonValueKind.False))
+                {
+                    closeToTray = ctt.ValueKind == JsonValueKind.True;
+                }
                 break;
             }
         }
@@ -153,7 +161,8 @@ public static class StartupThemeService
             NavOrder: navOrder,
             IsDark: palette.Dark,
             Palette: palette,
-            Recessed: recessed);
+            Recessed: recessed,
+            CloseToTray: closeToTray);
         return Current;
     }
 

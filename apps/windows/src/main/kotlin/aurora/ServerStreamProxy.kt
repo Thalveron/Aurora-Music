@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetSocketAddress
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -14,8 +15,11 @@ import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Authenticated upstream target for a music-server audio stream.
@@ -38,8 +42,11 @@ internal data class ServerStreamTarget(
  * - forwards HTTP `Range` / `If-Range` requests and `206 Partial Content` headers so seeking works seamlessly.
  */
 internal class ServerStreamProxy(
-    private val httpClient: HttpClient = sharedHttpNoRedirect,
+    private val httpClient: HttpClient = streamHttpNoRedirect,
+    private val readIdleTimeoutMs: Long = UPSTREAM_READ_IDLE_TIMEOUT_MS,
 ) : AutoCloseable {
+    private class DownstreamAbortException(cause: IOException) : IOException(cause)
+
     private data class RegisteredStream(
         val target: ServerStreamTarget,
         val createdAtMs: Long = System.currentTimeMillis(),
@@ -50,6 +57,7 @@ internal class ServerStreamProxy(
 
     @Volatile private var server: HttpServer? = null
     @Volatile private var executor: ThreadPoolExecutor? = null
+    @Volatile private var watchdog: ScheduledExecutorService? = null
     @Volatile private var port: Int = 0
 
     companion object {
@@ -57,6 +65,7 @@ internal class ServerStreamProxy(
         private const val MAX_REGISTERED = 64
         private const val TOKEN_TTL_MS = 6L * 60L * 60L * 1000L
         internal const val UPSTREAM_REQUEST_TIMEOUT_SEC = 11L
+        internal const val UPSTREAM_READ_IDLE_TIMEOUT_MS = 14_000L
 
         private val SENSITIVE_HEADERS = setOf(
             "authorization",
@@ -133,13 +142,53 @@ internal class ServerStreamProxy(
             ThreadPoolExecutor.AbortPolicy(),
         )
         pool.allowCoreThreadTimeOut(true)
+        val wd = Executors.newSingleThreadScheduledExecutor { runnable ->
+            Thread(runnable, "aurora-server-stream-watchdog").apply { isDaemon = true }
+        }
         srv.executor = pool
         srv.createContext("/s/") { exchange -> handleStream(exchange) }
         srv.start()
         executor = pool
+        watchdog = wd
         server = srv
         port = srv.address.port
         return port
+    }
+
+    private fun readUpstreamWithIdleTimeout(input: InputStream, buf: ByteArray): Int {
+        val wd = watchdog
+        if (wd == null || readIdleTimeoutMs <= 0L) {
+            return input.read(buf)
+        }
+        val readerThread = Thread.currentThread()
+        val timedOut = AtomicBoolean(false)
+        val timer = wd.schedule({
+            if (timedOut.compareAndSet(false, true)) {
+                // Interrupt FIRST: HttpResponseInputStream.read() holds its monitor while blocked
+                // on buffers.take(), so calling input.close() first deadlocks the watchdog thread.
+                // Once interrupted, upstream.body().use closes the stream immediately.
+                readerThread.interrupt()
+            }
+        }, readIdleTimeoutMs, TimeUnit.MILLISECONDS)
+        try {
+            val n = input.read(buf)
+            if (timedOut.get()) {
+                Thread.interrupted()
+                throw SocketTimeoutException("Upstream read idle timeout (>${readIdleTimeoutMs}ms)")
+            }
+            return n
+        } catch (ioEx: IOException) {
+            if (timedOut.get()) {
+                Thread.interrupted()
+                throw SocketTimeoutException("Upstream read idle timeout (>${readIdleTimeoutMs}ms)")
+            }
+            throw ioEx
+        } finally {
+            timer.cancel(false)
+            if (timedOut.get()) {
+                Thread.interrupted()
+            }
+        }
     }
 
     /** Registers [target] and returns an opaque loopback URL `http://127.0.0.1:<port>/s/<token>`. */
@@ -299,20 +348,48 @@ internal class ServerStreamProxy(
                 exchange.close()
                 return
             }
+            val upstreamHost = upstream.uri().host.orEmpty()
+            var bytesForwarded = 0L
+            var completedNormally = false
             exchange.sendResponseHeaders(status, if (contentLength > 0L) contentLength else 0L)
             headersSent = true
+            val output = exchange.responseBody
             upstream.body().use { input ->
-                exchange.responseBody.use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
+                val buf = ByteArray(16 * 1024)
+                while (true) {
+                    val n = try {
+                        readUpstreamWithIdleTimeout(input, buf)
+                    } catch (upstreamEx: IOException) {
+                        DiagLogger.warnThrottled(
+                            "server-proxy-upstream-io",
+                            "ServerStreamProxy",
+                            "Upstream stream interrupted host=$upstreamHost after ${bytesForwarded}B: ${upstreamEx.javaClass.simpleName}: ${upstreamEx.message.orEmpty()}",
+                        )
+                        throw upstreamEx
+                    }
+                    if (n < 0) break
+                    bytesForwarded += n
+                    try {
                         output.write(buf, 0, n)
+                    } catch (downstreamEx: IOException) {
+                        // Expected when libmpv aborts an in-flight Range request on seek/skip/stop.
+                        throw DownstreamAbortException(downstreamEx)
                     }
                 }
+                completedNormally = true
+            }
+            if (completedNormally) {
+                output.close()
+            }
+        } catch (_: DownstreamAbortException) {
+            // Do NOT close responseBody before exchange.close(): JDK ExchangeImpl only tears
+            // down the underlying TCP socket when responseBody has not yet been marked closed.
+            try {
+                exchange.close()
+            } catch (closeEx: Exception) {
+                DiagLogger.warnThrottled("server-proxy-ex-close", "ServerStreamProxy", "Close exchange failed", closeEx)
             }
         } catch (e: IOException) {
-            // Client (libmpv) aborting an in-flight Range stream on seek/skip is expected once headers are sent.
             if (!headersSent) {
                 DiagLogger.warnThrottled(
                     "server-proxy-io",
@@ -325,6 +402,8 @@ internal class ServerStreamProxy(
                     DiagLogger.warnThrottled("server-proxy-502", "ServerStreamProxy", "Send 502 failed", sendEx)
                 }
             }
+            // Close exchange without closing responseBody first so JDK tears down the loopback
+            // TCP socket immediately and libmpv triggers Range reconnect instead of hanging.
             try {
                 exchange.close()
             } catch (closeEx: Exception) {
@@ -361,6 +440,15 @@ internal class ServerStreamProxy(
                 srv.stop(0)
             } catch (e: Exception) {
                 DiagLogger.warn("ServerStreamProxy", "Stop HTTP server failed", e)
+            }
+        }
+        val wd = watchdog
+        watchdog = null
+        if (wd != null) {
+            try {
+                wd.shutdownNow()
+            } catch (e: Exception) {
+                DiagLogger.warn("ServerStreamProxy", "Shutdown watchdog failed", e)
             }
         }
         val pool = executor

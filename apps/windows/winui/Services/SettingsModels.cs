@@ -46,7 +46,7 @@ public sealed class PlaybackSettingsDto
     public int CheckIdleSec { get; init; } = 30;
     public int CheckTraySec { get; init; } = 60;
     public string TitleAlign { get; init; } = "LEFT";
-    public bool CloseToTray { get; init; }
+    public bool CloseToTray { get; init; } = true;
     public bool CrossfadeEnabled { get; init; }
     public double CrossfadeSeconds { get; init; } = 1.5;
     public bool GlobalCoverBackground { get; init; } = false;
@@ -98,7 +98,7 @@ public sealed class PlaybackSettingsDto
         CheckIdleSec = Int(root, "checkIdleSec"),
         CheckTraySec = Int(root, "checkTraySec"),
         TitleAlign = Text(root, "titleAlign"),
-        CloseToTray = Bool(root, "closeToTray"),
+        CloseToTray = BoolOrDefault(root, "closeToTray", true),
         CrossfadeEnabled = Bool(root, "crossfadeEnabled"),
         CrossfadeSeconds = root.TryGetProperty("crossfadeSeconds", out var cf) && cf.ValueKind == JsonValueKind.Number && cf.TryGetDouble(out var cfv) ? cfv : 1.5,
         GlobalCoverBackground = BoolOrDefault(root, "globalCoverBackground", false),

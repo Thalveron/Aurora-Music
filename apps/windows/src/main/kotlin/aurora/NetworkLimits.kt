@@ -16,6 +16,19 @@ internal val sharedHttpNoRedirect: HttpClient by lazy {
         .build()
 }
 
+/**
+ * Dedicated HTTP/1.1 streaming client for [ServerStreamProxy].
+ * Avoids Java HttpClient HTTP/2 flow-control stalls when libmpv pauses reading
+ * from the loopback socket while playing from its read-ahead buffer.
+ */
+internal val streamHttpNoRedirect: HttpClient by lazy {
+    HttpClient.newBuilder()
+        .version(HttpClient.Version.HTTP_1_1)
+        .connectTimeout(Duration.ofSeconds(10))
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .build()
+}
+
 /** Shared HTTP client that follows normal redirects (only for non-authenticated public endpoints like update checks). */
 internal val sharedHttpFollowRedirect: HttpClient by lazy {
     HttpClient.newBuilder()

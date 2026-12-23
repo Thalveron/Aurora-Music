@@ -135,7 +135,7 @@ public sealed partial class MainWindow
 
             var tray = new ToggleSwitch
             {
-                IsOn = _playbackSettings?.CloseToTray ?? false,
+                IsOn = ShouldCloseToTray(),
                 OnContent = "",
                 OffContent = "",
                 MinWidth = 0,

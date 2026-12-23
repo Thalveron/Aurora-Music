@@ -26,6 +26,61 @@ namespace Aurora.WinUI;
 
 public sealed partial class MainWindow
 {
+    private bool ShouldCloseToTray() =>
+        _playbackSettings?.CloseToTray ?? StartupThemeService.Current.CloseToTray;
+
+    private void HideToTrayCore(string reason)
+    {
+        if (IsCleaningUp) return;
+        try
+        {
+            if (_tray is null)
+            {
+                InitializeTray();
+            }
+            var trayReady = _tray?.EnsureRegistered() == true;
+            _userHiddenToTray = true;
+            try
+            {
+                ResetTitleBarButtonStates();
+            }
+            catch (Exception resetEx)
+            {
+                AppLogger.Warn("MainWindow.Tray", $"ResetTitleBarButtonStates before hide failed (reason={reason})", resetEx);
+            }
+
+            try
+            {
+                AppWindow.Hide();
+            }
+            catch (Exception hideEx)
+            {
+                AppLogger.Warn("MainWindow.Tray", $"AppWindow.Hide failed (reason={reason}); falling back to ShowWindow(SW_HIDE)", hideEx);
+                if (_hwnd != IntPtr.Zero)
+                {
+                    ShowWindow(_hwnd, SW_HIDE);
+                }
+            }
+
+            try
+            {
+                UpdateUiActive();
+            }
+            catch (Exception activeEx)
+            {
+                AppLogger.Warn("MainWindow.Tray", $"UpdateUiActive after hide failed (reason={reason})", activeEx);
+            }
+
+            AppLogger.Diag(
+                "MainWindow.Tray",
+                $"Minimized to tray (reason={reason}, trayRegistered={trayReady}, settingsLoaded={_playbackSettings is not null})");
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("MainWindow.Tray", $"HideToTrayCore failed (reason={reason})", ex);
+        }
+    }
+
     private void ToggleTrayWindow()
     {
         if (IsCleaningUp) return;
@@ -33,11 +88,7 @@ public sealed partial class MainWindow
         {
             if (AppWindow.IsVisible)
             {
-                _userHiddenToTray = true;
-                ResetTitleBarButtonStates();
-                AppWindow.Hide();
-                ResetTitleBarButtonStates();
-                UpdateUiActive();
+                HideToTrayCore("TrayToggle");
             }
             else
             {
