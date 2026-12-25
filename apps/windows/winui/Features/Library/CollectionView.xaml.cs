@@ -3234,40 +3234,25 @@ public sealed partial class CollectionView : UserControl, ITrackRatingConsumer
         if (_backend is null || _selectedKeys.Count == 0) return;
         var keys = _selectedKeys.ToList();
         BatchDownloadButton.IsEnabled = false;
-        _ = ShowToastAsync(LocalizationService.IsChinese
-            ? $"正在下载 {keys.Count} 首歌曲及歌词…"
-            : $"Downloading {keys.Count} tracks and lyrics…");
         try
         {
-            var (downloaded, lyricsSaved, skipped, failed, directory, error) = await _backend.DownloadBatchAsync(keys);
-            if (downloaded > 0)
+            var res = await DownloadManager.DownloadServerBatchAsync(_backend, keys, XamlRoot);
+            if (res is not null && (res.Downloaded > 0 || (res.Skipped > 0 && res.Failed == 0)))
             {
                 SetMultiSelectMode(false);
-                var msg = LocalizationService.IsChinese
-                    ? $"已下载 {downloaded} 首歌曲（含 {lyricsSaved} 份歌词）" +
-                      (failed > 0 ? $"，{failed} 首失败" : "") +
-                      (skipped > 0 ? $"，{skipped} 首本地已存在" : "")
-                    : $"Downloaded {downloaded} tracks ({lyricsSaved} lyrics)" +
-                      (failed > 0 ? $", {failed} failed" : "") +
-                      (skipped > 0 ? $", {skipped} already local" : "");
-                _ = ShowToastAsync(msg);
-            }
-            else if (skipped > 0 && failed == 0)
-            {
-                SetMultiSelectMode(false);
-                _ = ShowToastAsync(LocalizationService.IsChinese
-                    ? (lyricsSaved > 0 ? $"所选均为本地歌曲，已补齐 {lyricsSaved} 份歌词" : "所选歌曲均已在本地")
-                    : (lyricsSaved > 0 ? $"All selected tracks are local; saved {lyricsSaved} lyrics" : "All selected tracks are already local"));
             }
             else
             {
-                _ = ShowToastAsync((LocalizationService.Get("Download failed: ")) +
-                    (string.IsNullOrWhiteSpace(error) ? $"{failed}" : error));
                 UpdateBatchBar();
             }
         }
+        catch (OperationCanceledException)
+        {
+            UpdateBatchBar();
+        }
         catch (Exception ex)
         {
+            AppLogger.Error("CollectionView.BatchDownload_Click", "Batch download failed", ex);
             _ = ShowToastAsync((LocalizationService.Get("Download failed: ")) + ex.Message);
             UpdateBatchBar();
         }

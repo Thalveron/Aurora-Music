@@ -185,8 +185,16 @@ public sealed partial class MainWindow : Window
     private const int DWMWA_CAPTION_COLOR = 35;
     private Color _fullPlayerTopColor = Color.FromArgb(255, 0x1D, 0x29, 0x3E);
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? _globalToastTimer;
+    private Action? _globalToastAction;
 
-    private void ShowGlobalToast(string message)
+    private void ShowGlobalToast(string message) =>
+        ShowGlobalToast(message, InfoBarSeverity.Informational, null, null);
+
+    public void ShowGlobalToast(
+        string message,
+        InfoBarSeverity severity = InfoBarSeverity.Informational,
+        string? actionLabel = null,
+        Action? onAction = null)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         void Present()
@@ -197,11 +205,32 @@ public sealed partial class MainWindow : Window
             GlobalToastBanner.BorderBrush = ThemedDialogs.SurfaceBorderBrush(dark);
             GlobalToastText.Foreground = ThemedDialogs.PrimaryTextBrush(dark);
             GlobalToastText.Text = message;
+
+            var (glyph, iconColor) = severity switch
+            {
+                InfoBarSeverity.Success => ("\uE73E", dark ? Color.FromArgb(255, 0x6E, 0xE7, 0xB7) : Color.FromArgb(255, 0x11, 0x7A, 0x46)),
+                InfoBarSeverity.Warning => ("\uE7BA", dark ? Color.FromArgb(255, 0xFB, 0xBF, 0x24) : Color.FromArgb(255, 0xB4, 0x53, 0x09)),
+                InfoBarSeverity.Error => ("\uEA39", dark ? Color.FromArgb(255, 0xF8, 0x71, 0x71) : Color.FromArgb(255, 0xDC, 0x26, 0x26)),
+                _ => ("\uE946", dark ? Color.FromArgb(255, 0x60, 0xA5, 0xFA) : Color.FromArgb(255, 0x25, 0x63, 0xEB)),
+            };
+            GlobalToastIcon.Glyph = glyph;
+            GlobalToastIcon.Foreground = new SolidColorBrush(iconColor);
+
+            _globalToastAction = onAction;
+            if (!string.IsNullOrWhiteSpace(actionLabel) && onAction is not null)
+            {
+                GlobalToastActionButton.Content = actionLabel;
+                GlobalToastActionButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                GlobalToastActionButton.Visibility = Visibility.Collapsed;
+            }
+
             GlobalToastBanner.Visibility = Visibility.Visible;
             if (_globalToastTimer is null)
             {
                 _globalToastTimer = DispatcherQueue.CreateTimer();
-                _globalToastTimer.Interval = TimeSpan.FromMilliseconds(2800);
                 _globalToastTimer.IsRepeating = false;
                 _globalToastTimer.Tick += (_, _) =>
                 {
@@ -211,13 +240,109 @@ public sealed partial class MainWindow : Window
                         return;
                     }
                     GlobalToastBanner.Visibility = Visibility.Collapsed;
+                    _globalToastAction = null;
                 };
             }
+            _globalToastTimer.Interval = TimeSpan.FromMilliseconds(
+                onAction is not null || severity == InfoBarSeverity.Error ? 5200 : 3000);
             _globalToastTimer.Stop();
             _globalToastTimer.Start();
         }
         if (DispatcherQueue.HasThreadAccess) Present();
         else DispatcherQueue.TryEnqueue(Present);
+    }
+
+    private void GlobalToastActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        var act = _globalToastAction;
+        _globalToastAction = null;
+        _globalToastTimer?.Stop();
+        GlobalToastBanner.Visibility = Visibility.Collapsed;
+        try { act?.Invoke(); }
+        catch (Exception ex) { AppLogger.Warn("MainWindow.GlobalToastAction", ex.Message); }
+    }
+
+    private void GlobalToastCloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        _globalToastAction = null;
+        _globalToastTimer?.Stop();
+        GlobalToastBanner.Visibility = Visibility.Collapsed;
+    }
+
+    public async Task<string> GetConfiguredDownloadDirAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_playbackSettings?.DownloadDir))
+        {
+            return _playbackSettings.DownloadDir.Trim();
+        }
+        if (_backend is null) return "";
+        try
+        {
+            var settings = await _settingsStore.LoadAsync(force: true, SettingsChangeKind.General);
+            return settings?.DownloadDir?.Trim() ?? _playbackSettings?.DownloadDir?.Trim() ?? "";
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("MainWindow.GetConfiguredDownloadDirAsync", ex.Message);
+            return _playbackSettings?.DownloadDir?.Trim() ?? "";
+        }
+    }
+
+    public async Task<string?> PickDownloadDirectoryAsync()
+    {
+        if (_backend is null) return null;
+        var picker = new Windows.Storage.Pickers.FolderPicker();
+        WinRT.Interop.InitializeWithWindow.Initialize(picker, _hwnd);
+        picker.FileTypeFilter.Add("*");
+        var folder = await picker.PickSingleFolderAsync();
+        if (folder is null || string.IsNullOrWhiteSpace(folder.Path)) return null;
+        await _settingsStore.PatchAsync("downloadDir", folder.Path, SettingsChangeKind.General);
+        await _settingsStore.LoadAsync(force: true, SettingsChangeKind.General);
+        BuildGeneralSettings();
+        return folder.Path;
+    }
+
+    public void NavigateToDownloadSettings()
+    {
+        void Go()
+        {
+            NavigateMainRoute("settings");
+            ApplySettingsTab("general");
+        }
+        if (DispatcherQueue.HasThreadAccess) Go();
+        else DispatcherQueue.TryEnqueue(Go);
+    }
+
+    private void UpdateDownloadSidebarIndicator()
+    {
+        var active = DownloadManager.ActiveCount;
+        void Apply()
+        {
+            if (IsCleaningUp) return;
+            foreach (var item in _navItems)
+            {
+                if (item.NavKey == "offlineCache")
+                {
+                    item.SetActivityVisible(active > 0, active > 0 ? active.ToString() : null);
+                    break;
+                }
+            }
+        }
+        if (DispatcherQueue.HasThreadAccess) Apply();
+        else DispatcherQueue.TryEnqueue(Apply);
+    }
+
+    private void OnDownloadCompleted()
+    {
+        if (IsCleaningUp) return;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (IsCleaningUp) return;
+            if (_offlineCacheView is not null)
+            {
+                _ = _offlineCacheView.LoadAsync(silent: true);
+            }
+        });
     }
 
     private void OnTrackRatingChanged(string trackKey, int rating)
@@ -254,6 +379,8 @@ public sealed partial class MainWindow : Window
         TrackActions.ViewArtistRequested = OpenArtistForTrack;
         TrackActions.TrackRatingChanged = OnTrackRatingChanged;
         TrackActions.ToastRequested = ShowGlobalToast;
+        DownloadManager.TasksChanged += UpdateDownloadSidebarIndicator;
+        DownloadManager.DownloadCompleted += OnDownloadCompleted;
         Root.PreviewKeyDown += Root_PreviewKeyDown;
         Root.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
         {

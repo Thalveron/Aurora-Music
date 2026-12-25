@@ -55,7 +55,8 @@ internal fun httpRadioUrl(value: String): String {
 private val forbidden = Regex("""[<>:"/\\|?*\p{Cntrl}]""")
 private val deviceName = Regex("""(?i)(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])""")
 private fun safeName(raw: String): String {
-    val cleaned = raw.replace(forbidden, "_").trim().trim('.').ifBlank { tr("未命名", "Untitled") }
+    val noTraversal = raw.replace("..", "_")
+    val cleaned = noTraversal.replace(forbidden, "_").trim().trim('.').ifBlank { tr("未命名", "Untitled") }
     val stem = cleaned.take(cleaned.offsetByCodePoints(0, cleaned.codePointCount(0, cleaned.length).coerceAtMost(50)))
         .trimEnd(' ', '.').ifEmpty { tr("未命名", "Untitled") }
     return if (deviceName.matches(stem.substringBefore('.').trimEnd())) "_$stem" else stem
@@ -917,7 +918,11 @@ class Subsonic(address: String, val user: String, private val password: String, 
         scrobble(track, submission = true, timeMs = startedAtMs.takeIf { it > 0L } ?: System.currentTimeMillis())
     }
 
-    internal fun download(song: ServerSong, directory: Path): Path {
+    internal fun download(
+        song: ServerSong,
+        directory: Path,
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+    ): Path {
         requireSong(song.track)
         require(Files.isDirectory(directory)) { tr("请选择下载目录", "Choose a download folder") }
         val req = HttpRequest.newBuilder(URI(downloadUrl(song.track))).timeout(Duration.ofSeconds(30)).GET().build()
@@ -934,10 +939,12 @@ class Subsonic(address: String, val user: String, private val password: String, 
             check(!prefix.startsWith("{") && !prefix.startsWith("<")) { tr("服务器返回了错误文档", "Server returned an error document") }
             val suffix = song.suffix.lowercase().takeIf { it in audioExtensions } ?: mimeExtensions[type] ?: "bin"
             val stem = listOf(song.track.title, song.track.artist).filter(String::isNotBlank).joinToString(" - ")
-            val part = Files.createTempFile(directory, ".aurora-", ".part")
+            val expected = res.headers().firstValueAsLong("Content-Length").orElse(-1)
+            val part = Files.createTempFile(directory, ".aurora-", ".tmp")
             try {
                 val size = Files.newOutputStream(part).use { out ->
                     var total = 0L
+                    var lastEmitMs = 0L
                     val buffer = ByteArray(65536)
                     while (true) {
                         val n = input.read(buffer)
@@ -945,17 +952,21 @@ class Subsonic(address: String, val user: String, private val password: String, 
                         total += n
                         require(total <= MAX_DOWNLOAD_BYTES) { tr("文件超过 2 GiB，已中止下载", "File exceeds 2 GiB; download stopped") }
                         out.write(buffer, 0, n)
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitMs >= 150L) {
+                            lastEmitMs = now
+                            onProgress(total, expected)
+                        }
                     }
+                    onProgress(total, expected)
                     total
                 }
-                val expected = res.headers().firstValueAsLong("Content-Length").orElse(-1)
                 check(size > 0 && (expected < 0 || size == expected)) { tr("下载文件不完整", "Downloaded file is incomplete") }
                 uniqueDestination(directory, stem, ".$suffix") { target ->
-                    // A hard link publishes the complete file without replacing a concurrent download.
-                    try { Files.createLink(target, part) }
+                    if (Files.exists(target)) throw FileAlreadyExistsException(target.toString())
+                    try { Files.move(part, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE) }
                     catch (e: FileAlreadyExistsException) { throw e }
-                    catch (_: UnsupportedOperationException) { Files.move(part, target) }
-                    catch (_: java.nio.file.FileSystemException) { Files.move(part, target) } // FAT/exFAT
+                    catch (_: java.nio.file.AtomicMoveNotSupportedException) { Files.move(part, target) }
                 }
             } finally { Files.deleteIfExists(part) }
         }

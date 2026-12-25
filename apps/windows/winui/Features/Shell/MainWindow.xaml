@@ -397,16 +397,31 @@
             <Border x:Name="NativeButtonSpacer" Grid.Column="2" Width="0" />
         </Grid>
 
-        <!-- Global lightweight toast pill (floats above both main views and full-window NowPlaying) -->
+        <!-- Global lightweight toast / InfoBar pill (floats above both main views and full-window NowPlaying) -->
         <Border x:Name="GlobalToastBanner"
                 Grid.Row="0" Grid.RowSpan="3" Grid.Column="0" Grid.ColumnSpan="2"
                 HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                Margin="0,0,0,104" Padding="16,9" CornerRadius="10"
+                Margin="0,0,0,104" Padding="14,9" CornerRadius="10"
                 Background="{StaticResource FieldBrush}"
                 BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
-                Visibility="Collapsed" IsHitTestVisible="False">
-            <TextBlock x:Name="GlobalToastText" FontSize="13" FontWeight="Medium"
-                       TextWrapping="Wrap" MaxWidth="460" />
+                Visibility="Collapsed" IsHitTestVisible="True">
+            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                <FontIcon x:Name="GlobalToastIcon" Glyph="&#xE946;" FontSize="15" VerticalAlignment="Center" />
+                <TextBlock x:Name="GlobalToastText" FontSize="13" FontWeight="Medium"
+                           TextWrapping="Wrap" MaxWidth="440" VerticalAlignment="Center" />
+                <Button x:Name="GlobalToastActionButton"
+                        Visibility="Collapsed"
+                        Click="GlobalToastActionButton_Click"
+                        Height="26" Padding="10,0" CornerRadius="6" FontSize="12"
+                        VerticalAlignment="Center" />
+                <Button x:Name="GlobalToastCloseButton"
+                        Click="GlobalToastCloseButton_Click"
+                        Width="24" Height="24" Padding="0" CornerRadius="6"
+                        Background="Transparent" BorderThickness="0"
+                        VerticalAlignment="Center">
+                    <FontIcon Glyph="&#xE711;" FontSize="10" Opacity="0.7" />
+                </Button>
+            </StackPanel>
         </Border>
     </Grid>
 </Window>

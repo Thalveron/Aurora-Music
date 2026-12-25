@@ -1260,10 +1260,12 @@ internal class PluginManager(
         targetDir: java.nio.file.Path,
         quality: String = "standard",
         lyricFallback: suspend (Track) -> String = { "" },
+        onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
     ): Pair<java.nio.file.Path, Boolean> = withContext(Dispatchers.IO) {
         val source = resolveMediaSource(item, quality)
             ?: throw IllegalStateException("No playable stream URL returned")
-        Files.createDirectories(targetDir)
+        val normalizedDir = targetDir.toAbsolutePath().normalize()
+        Files.createDirectories(normalizedDir)
 
         val resp = streamProxy.openUpstream(source, method = "GET")
         val status = resp.statusCode()
@@ -1273,36 +1275,56 @@ internal class PluginManager(
         }
 
         val contentType = resp.headers().firstValue("content-type").orElse("").lowercase()
+        val expectedLength = resp.headers().firstValueAsLong("content-length").orElse(-1L)
         val ext = inferAudioExtension(source.format, contentType, source.url)
         val rawBase = listOf(item.title.trim(), item.artist.trim())
             .filter(String::isNotBlank)
             .joinToString(" - ")
             .ifBlank { item.id }
         val safeBase = sanitizeFileName(rawBase).ifBlank { "track" }
-        var dest = targetDir.resolve("$safeBase.$ext")
+        var dest = normalizedDir.resolve("$safeBase.$ext").normalize()
         if (Files.exists(dest)) {
             var n = 1
             while (Files.exists(dest) && n < 100) {
-                dest = targetDir.resolve("$safeBase ($n).$ext")
+                dest = normalizedDir.resolve("$safeBase ($n).$ext").normalize()
                 n++
             }
         }
-        val part = targetDir.resolve("${dest.fileName}.part")
+        require(dest.parent == normalizedDir) { "Invalid destination path" }
+        val tmp = Files.createTempFile(normalizedDir, ".aurora-", ".tmp")
         try {
             resp.body().use { input ->
-                Files.newOutputStream(part).use { output ->
+                Files.newOutputStream(tmp).use { output ->
                     val buf = ByteArray(16 * 1024)
+                    var total = 0L
+                    var lastEmitMs = 0L
                     while (true) {
                         val read = input.read(buf)
                         if (read < 0) break
                         output.write(buf, 0, read)
+                        total += read
+                        val now = System.currentTimeMillis()
+                        if (now - lastEmitMs >= 150L) {
+                            lastEmitMs = now
+                            onProgress(total, expectedLength)
+                        }
                     }
+                    onProgress(total, expectedLength)
                 }
             }
-            Files.move(part, dest, StandardCopyOption.REPLACE_EXISTING)
-        } catch (e: Exception) {
-            runCatching { Files.deleteIfExists(part) }
+            try {
+                Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            runCatching { Files.deleteIfExists(tmp) }
             throw e
+        } catch (e: Exception) {
+            runCatching { Files.deleteIfExists(tmp) }
+            throw e
+        } finally {
+            runCatching { Files.deleteIfExists(tmp) }
         }
 
         var lyricsSaved = false
@@ -1312,7 +1334,17 @@ internal class PluginManager(
             if (lrcText.isNotBlank()) {
                 val stem = dest.fileName.toString().substringBeforeLast('.', dest.fileName.toString())
                 val lrcPath = dest.resolveSibling("$stem.lrc")
-                Files.writeString(lrcPath, lrcText, StandardCharsets.UTF_8)
+                val lrcTmp = Files.createTempFile(normalizedDir, ".aurora-lrc-", ".tmp")
+                try {
+                    Files.writeString(lrcTmp, lrcText, StandardCharsets.UTF_8)
+                    try {
+                        Files.move(lrcTmp, lrcPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                        Files.move(lrcTmp, lrcPath, StandardCopyOption.REPLACE_EXISTING)
+                    }
+                } finally {
+                    runCatching { Files.deleteIfExists(lrcTmp) }
+                }
                 lyricsSaved = true
             }
         }
@@ -1344,12 +1376,20 @@ internal class PluginManager(
         return sanitizeFileName(rawBase).ifBlank { "track" }
     }
 
-    private fun sanitizeFileName(raw: String): String =
-        raw.replace(Regex("""[\\/:*?"<>|\r\n\t]+"""), " ")
+    internal fun sanitizeFileName(raw: String): String {
+        val cleaned = raw
+            .replace("..", "_")
+            .replace(Regex("""[\\/:*?"<>|\p{Cntrl}]+"""), " ")
             .replace(Regex("""\s{2,}"""), " ")
             .trim()
-            .trimEnd('.')
+            .trim('.')
             .take(120)
+            .trimEnd(' ', '.')
+        if (cleaned.isEmpty()) return ""
+        val reserved = Regex("""(?i)^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])$""")
+        val stem = cleaned.substringBefore('.').trimEnd()
+        return if (reserved.matches(stem)) "_$cleaned" else cleaned
+    }
 
     companion object {
         private const val HOT_TRACKS_TTL_MS = 45L * 60L * 1000L

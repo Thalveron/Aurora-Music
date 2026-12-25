@@ -347,41 +347,7 @@ public static class TrackActions
 
     private static async Task DownloadTrackAsync(BackendClient backend, TrackDto track, XamlRoot xamlRoot)
     {
-        var (downloaded, lyricsSaved, skipped, failed, directory, error) = await backend.DownloadBatchAsync(new[] { track.Key });
-        if (!string.IsNullOrWhiteSpace(error) || (downloaded == 0 && skipped == 0 && failed > 0))
-        {
-            await ThemedDialogs.ShowSafeAsync(new ContentDialog
-            {
-                Title = LocalizationService.Get("Download song"),
-                Content = new TextBlock
-                {
-                    Text = string.IsNullOrWhiteSpace(error)
-                        ? (LocalizationService.IsChinese ? "下载失败，请检查服务器连接与下载目录设置。" : "Download failed. Please check server connection and download folder.")
-                        : error,
-                    TextWrapping = TextWrapping.Wrap,
-                    Foreground = ThemedDialogs.PrimaryTextBrush(ThemedDialogs.IsAppDark),
-                },
-                CloseButtonText = LocalizationService.Get("Close"),
-            }, xamlRoot, context: "TrackActions.DownloadError");
-            return;
-        }
-
-        if (skipped > 0 && downloaded == 0)
-        {
-            await ThemedDialogs.ShowSafeAsync(new ContentDialog
-            {
-                Title = LocalizationService.Get("Download song"),
-                Content = new TextBlock
-                {
-                    Text = LocalizationService.IsChinese
-                        ? $"该歌曲已存在于下载目录：{directory}"
-                        : $"This track already exists in: {directory}",
-                    TextWrapping = TextWrapping.Wrap,
-                    Foreground = ThemedDialogs.PrimaryTextBrush(ThemedDialogs.IsAppDark),
-                },
-                CloseButtonText = LocalizationService.Get("Close"),
-            }, xamlRoot, context: "TrackActions.DownloadSkipped");
-        }
+        await DownloadManager.DownloadServerTrackAsync(backend, track, xamlRoot);
     }
 
     private static async Task ShowDetailsAsync(TrackDto track, XamlRoot xamlRoot)

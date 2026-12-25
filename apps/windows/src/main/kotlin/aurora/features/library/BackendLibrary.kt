@@ -1492,20 +1492,70 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     val lrcPath = audioPath.resolveSibling("$stem.lrc")
                     val lrcText = formatCuesAsLrc(track, cues)
                     if (lrcText.isBlank()) return false
-                    java.nio.file.Files.writeString(lrcPath, lrcText, Charsets.UTF_8)
+                    val lrcTmp = java.nio.file.Files.createTempFile(audioPath.parent, ".aurora-lrc-", ".tmp")
+                    try {
+                        java.nio.file.Files.writeString(lrcTmp, lrcText, Charsets.UTF_8)
+                        try {
+                            java.nio.file.Files.move(
+                                lrcTmp,
+                                lrcPath,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            )
+                        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                            java.nio.file.Files.move(lrcTmp, lrcPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        }
+                    } finally {
+                        runCatching { java.nio.file.Files.deleteIfExists(lrcTmp) }
+                    }
                     return true
                 }
 
-                val targetDir = desk.downloadTarget() ?: File(dataDir, "downloads").toPath().also {
-                    runCatching { java.nio.file.Files.createDirectories(it) }
+                val targetDir = resolveConfiguredDownloadDir(desk.session.downloadDir)
+                if (targetDir == null) {
+                    send(buildJsonObject {
+                        put("type", "done")
+                        put("req", req)
+                        put("downloaded", 0)
+                        put("lyricsSaved", 0)
+                        put("skipped", 0)
+                        put("failed", keys.size)
+                        put("directory", desk.session.downloadDir)
+                        put("errorCode", "DOWNLOAD_DIR_NOT_SET")
+                        put("error", tr("尚未设置下载目录，请先选择保存位置", "No download folder is set yet. Please choose a save location first."))
+                    }.toString())
+                    return@Thread
                 }
                 var downloaded = 0
                 var lyricsSaved = 0
                 var skipped = 0
                 var failed = 0
                 var firstError: String? = null
+                var lastSavedPath: String? = null
 
-                for (key in keys) {
+                fun emitProgress(index: Int, track: Track, downloadedBytes: Long, totalBytes: Long) {
+                    val trackFraction = if (totalBytes > 0L) {
+                        (downloadedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0)
+                    } else {
+                        0.0
+                    }
+                    val overallPercent = if (keys.isEmpty()) 100 else {
+                        (((index + trackFraction) / keys.size.toDouble()) * 100.0).toInt().coerceIn(0, 99)
+                    }
+                    send(buildJsonObject {
+                        put("type", "downloadProgress")
+                        put("req", req)
+                        put("index", index)
+                        put("total", keys.size)
+                        put("title", track.title)
+                        put("artist", track.artist)
+                        put("downloadedBytes", downloadedBytes)
+                        put("totalBytes", totalBytes)
+                        put("percent", overallPercent)
+                    }.toString())
+                }
+
+                for ((index, key) in keys.withIndex()) {
                     val track = findTrack(key)
                     if (track == null || track.streamUrl.isNotEmpty() || track.isPluginTrack || track.isRadioTrack) {
                         skipped++
@@ -1527,22 +1577,35 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     val api = desk.apiFor(track)
                     if (api == null) {
                         failed++
-                        if (firstError == null) firstError = "服务器未连接"
+                        if (firstError == null) firstError = tr("服务器未连接", "Server not connected")
                         continue
                     }
+                    emitProgress(index, track, 0L, -1L)
                     val res = runCatching {
                         val savedPath: java.nio.file.Path = when (api) {
-                            is Subsonic -> api.download(ServerSong(track, starred = false, suffix = track.format), targetDir)
+                            is Subsonic -> api.download(
+                                ServerSong(track, starred = false, suffix = track.format),
+                                targetDir,
+                                onProgress = { dl, tot -> emitProgress(index, track, dl, tot) },
+                            )
                             else -> {
                                 val target = api.streamTarget(track)
                                 val ext = track.format.lowercase().filter { it in 'a'..'z' || it.isDigit() }.take(12).ifBlank { "mp3" }
                                 val title = listOf(track.title, track.artist).filter(String::isNotBlank)
                                     .joinToString(" - ").ifBlank { track.id }
-                                val candidate = downloadMedia(target.url, targetDir, title, ext, target.headers)
+                                val candidate = downloadMedia(
+                                    target.url,
+                                    targetDir,
+                                    title,
+                                    ext,
+                                    target.headers,
+                                    onProgress = { dl, tot -> emitProgress(index, track, dl, tot) },
+                                )
                                 candidate
                             }
                         }
                         downloaded++
+                        lastSavedPath = savedPath.toAbsolutePath().toString()
                         if (saveSidecarLrc(savedPath, track, api as? Subsonic)) {
                             lyricsSaved++
                         }
@@ -1569,6 +1632,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     put("skipped", skipped)
                     put("failed", failed)
                     put("directory", targetDir.toAbsolutePath().toString())
+                    if (lastSavedPath != null) put("savedPath", lastSavedPath)
                     if (firstError != null && downloaded == 0) put("error", firstError)
                 }.toString())
             }, "aurora-download-batch").apply { isDaemon = true; start() }
@@ -1586,9 +1650,8 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     val ext = if (dot > 0) {
                         rawName.substring(dot + 1).lowercase().filter { it in 'a'..'z' || it.isDigit() }.take(12).ifBlank { "mp3" }
                     } else "mp3"
-                    val directory = (desk.session.downloadDir.takeIf { it.isNotBlank() }
-                        ?.let { java.nio.file.Path.of(it) } ?: dataDir.toPath().resolve("downloads"))
-                        .toAbsolutePath().normalize()
+                    val directory = resolveConfiguredDownloadDir(desk.session.downloadDir)
+                        ?: throw IllegalStateException(tr("尚未设置下载目录，请先选择保存位置", "No download folder is set yet. Please choose a save location first."))
                     val saved = downloadMedia(url, directory, baseName, ext)
                     send(buildJsonObject {
                         put("type", "done")
@@ -2045,12 +2108,27 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
     return true
 }
 
+internal fun resolveConfiguredDownloadDir(raw: String): java.nio.file.Path? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    val path = runCatching { java.nio.file.Path.of(trimmed).toAbsolutePath().normalize() }.getOrNull()
+        ?: return null
+    if (!java.nio.file.Files.isDirectory(path)) return null
+    val writable = runCatching {
+        val probe = java.nio.file.Files.createTempFile(path, ".aurora-probe-", ".tmp")
+        java.nio.file.Files.deleteIfExists(probe)
+        true
+    }.getOrDefault(false)
+    return if (writable) path else null
+}
+
 internal fun downloadMedia(
     url: String,
     dir: java.nio.file.Path,
     title: String,
     ext: String,
     headers: Map<String, String> = emptyMap(),
+    onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
 ): java.nio.file.Path {
     require(ext.matches(Regex("[a-zA-Z0-9]{1,12}")))
     val connection = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
@@ -2066,7 +2144,7 @@ internal fun downloadMedia(
             connection.setRequestProperty(cleanKey, v)
         }
     }
-    val part = java.nio.file.Files.createTempFile(dir, ".aurora-", ".part")
+    val part = java.nio.file.Files.createTempFile(dir, ".aurora-", ".tmp")
     try {
         check(connection.responseCode == 200) { "Download HTTP ${connection.responseCode}" }
         val size = connection.contentLengthLong
@@ -2075,17 +2153,33 @@ internal fun downloadMedia(
             java.nio.file.Files.newOutputStream(part).use { out ->
                 val buffer = ByteArray(65536)
                 var total = 0L
+                var lastEmitMs = 0L
                 while (true) {
                     val count = input.read(buffer)
                     if (count < 0) break
                     total += count
                     check(total <= MAX_DOWNLOAD_BYTES)
                     out.write(buffer, 0, count)
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmitMs >= 150L) {
+                        lastEmitMs = now
+                        onProgress(total, size)
+                    }
                 }
+                onProgress(total, size)
                 check(total > 0 && (size < 0 || total == size)) { "Incomplete download" }
             }
         }
-        return uniqueDestination(dir, title, ".$ext") { java.nio.file.Files.move(part, it) }
+        return uniqueDestination(dir, title, ".$ext") { target ->
+            if (java.nio.file.Files.exists(target)) throw java.nio.file.FileAlreadyExistsException(target.toString())
+            try {
+                java.nio.file.Files.move(part, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
+                throw e
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(part, target)
+            }
+        }
     } finally {
         connection.disconnect()
         java.nio.file.Files.deleteIfExists(part)

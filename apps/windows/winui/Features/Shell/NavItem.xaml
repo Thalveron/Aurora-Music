@@ -23,6 +23,7 @@
             </Grid>
             <TextBlock x:Name="LabelText" Grid.Column="1" Style="{StaticResource NavigationTextStyle}" VerticalAlignment="Center" />
             <StackPanel x:Name="SuffixPanel" Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ProgressRing x:Name="ActivityRing" Width="13" Height="13" IsActive="False" Visibility="Collapsed" VerticalAlignment="Center" />
                 <Ellipse x:Name="BadgeDot" Width="7" Height="7" Fill="#E53935" VerticalAlignment="Center" Visibility="Collapsed" />
                 <TextBlock x:Name="SuffixText" FontSize="10.5" VerticalAlignment="Center"
                            Foreground="{StaticResource FaintBrush}" Visibility="Collapsed" />

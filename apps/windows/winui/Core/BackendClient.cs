@@ -296,6 +296,30 @@ public sealed class OfflineSummaryDto
     public IReadOnlyList<OfflineItemDto> Items { get; init; } = Array.Empty<OfflineItemDto>();
 }
 
+public sealed class DownloadProgressDto
+{
+    public int Req { get; init; }
+    public int Index { get; init; }
+    public int Total { get; init; }
+    public string Title { get; init; } = "";
+    public string Artist { get; init; } = "";
+    public long DownloadedBytes { get; init; }
+    public long TotalBytes { get; init; } = -1L;
+    public int Percent { get; init; }
+}
+
+public sealed class DownloadBatchResult
+{
+    public int Downloaded { get; init; }
+    public int LyricsSaved { get; init; }
+    public int Skipped { get; init; }
+    public int Failed { get; init; }
+    public string Directory { get; init; } = "";
+    public string SavedPath { get; init; } = "";
+    public string Error { get; init; } = "";
+    public string ErrorCode { get; init; } = "";
+}
+
 public sealed class NowPlayingEntryDto
 {
     public string Account { get; init; } = "";
@@ -663,6 +687,7 @@ public sealed class BackendClient : IDisposable
     public event Action<string>? StatusChanged;
     public event Action<string>? ErrorReceived;
     public event Action<long, long, string>? UpdateDownloadProgress;
+    public event Action<DownloadProgressDto>? DownloadProgress;
 
     public string? Home { get; private set; }
 
@@ -836,6 +861,22 @@ public sealed class BackendClient : IDisposable
                 var total = root.TryGetProperty("total", out var tot) && tot.TryGetInt64(out var totVal) ? totVal : 0L;
                 var route = root.TryGetProperty("route", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString() ?? "" : "";
                 UpdateDownloadProgress?.Invoke(downloaded, total, route);
+                return;
+            }
+            if (type == "downloadProgress")
+            {
+                var dto = new DownloadProgressDto
+                {
+                    Req = Int(root, "req"),
+                    Index = Int(root, "index"),
+                    Total = Int(root, "total"),
+                    Title = root.TryGetProperty("title", out var tProp) && tProp.ValueKind == JsonValueKind.String ? tProp.GetString() ?? "" : "",
+                    Artist = root.TryGetProperty("artist", out var aProp) && aProp.ValueKind == JsonValueKind.String ? aProp.GetString() ?? "" : "",
+                    DownloadedBytes = root.TryGetProperty("downloadedBytes", out var dlProp) && dlProp.TryGetInt64(out var dlVal) ? dlVal : 0L,
+                    TotalBytes = root.TryGetProperty("totalBytes", out var totProp) && totProp.TryGetInt64(out var totVal) ? totVal : -1L,
+                    Percent = Int(root, "percent"),
+                };
+                DownloadProgress?.Invoke(dto);
                 return;
             }
             if (root.TryGetProperty("req", out var requestElement) &&
@@ -2658,21 +2699,32 @@ public sealed class BackendClient : IDisposable
         return Int(root, "removed");
     }
 
-    public async Task<(int Downloaded, int LyricsSaved, int Skipped, int Failed, string Directory, string Error)> DownloadBatchAsync(
-        IReadOnlyList<string> keys, int timeoutMs = 600000)
+    public async Task<DownloadBatchResult> DownloadBatchDetailedAsync(
+        IReadOnlyList<string> keys, int timeoutMs = 600000, CancellationToken cancellationToken = default)
     {
         var root = await RequestAsync(new Dictionary<string, object?>
         {
             ["cmd"] = "downloadBatch",
             ["keys"] = keys.ToArray(),
-        }, timeoutMs);
-        return (
-            Int(root, "downloaded"),
-            Int(root, "lyricsSaved"),
-            Int(root, "skipped"),
-            Int(root, "failed"),
-            root.TryGetProperty("directory", out var dirProp) && dirProp.ValueKind == JsonValueKind.String ? dirProp.GetString() ?? "" : "",
-            root.TryGetProperty("error", out var errProp) && errProp.ValueKind == JsonValueKind.String ? errProp.GetString() ?? "" : "");
+        }, timeoutMs, cancellationToken);
+        return new DownloadBatchResult
+        {
+            Downloaded = Int(root, "downloaded"),
+            LyricsSaved = Int(root, "lyricsSaved"),
+            Skipped = Int(root, "skipped"),
+            Failed = Int(root, "failed"),
+            Directory = root.TryGetProperty("directory", out var dirProp) && dirProp.ValueKind == JsonValueKind.String ? dirProp.GetString() ?? "" : "",
+            SavedPath = root.TryGetProperty("savedPath", out var savedProp) && savedProp.ValueKind == JsonValueKind.String ? savedProp.GetString() ?? "" : "",
+            Error = root.TryGetProperty("error", out var errProp) && errProp.ValueKind == JsonValueKind.String ? errProp.GetString() ?? "" : "",
+            ErrorCode = root.TryGetProperty("errorCode", out var codeProp) && codeProp.ValueKind == JsonValueKind.String ? codeProp.GetString() ?? "" : "",
+        };
+    }
+
+    public async Task<(int Downloaded, int LyricsSaved, int Skipped, int Failed, string Directory, string Error)> DownloadBatchAsync(
+        IReadOnlyList<string> keys, int timeoutMs = 600000)
+    {
+        var r = await DownloadBatchDetailedAsync(keys, timeoutMs);
+        return (r.Downloaded, r.LyricsSaved, r.Skipped, r.Failed, r.Directory, r.Error);
     }
 
     public Task PlayNextAsync(string key) =>

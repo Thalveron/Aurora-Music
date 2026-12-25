@@ -49,6 +49,14 @@ public sealed partial class OfflineCacheView : UserControl
     {
         InitializeComponent();
         ItemsList.ItemsSource = _visibleItems;
+        DownloadManager.TasksChanged += OnDownloadTasksChanged;
+        Unloaded += (_, _) => DownloadManager.TasksChanged -= OnDownloadTasksChanged;
+        Loaded += (_, _) =>
+        {
+            DownloadManager.TasksChanged -= OnDownloadTasksChanged;
+            DownloadManager.TasksChanged += OnDownloadTasksChanged;
+            RefreshDownloadQueue();
+        };
         RefreshLocalization();
         UpdateSortButtons();
     }
@@ -94,8 +102,143 @@ public sealed partial class OfflineCacheView : UserControl
         ColActions.Text = LocalizationService.Get("Actions");
         EmptyTitleText.Text = LocalizationService.Get("No offline items yet");
         EmptyHintText.Text = LocalizationService.Get("Offline cache empty hint");
+        DownloadQueueTitle.Text = LocalizationService.Get("Download queue");
+        ClearCompletedDownloadsBtn.Content = LocalizationService.Get("Clear completed downloads");
         UpdateKpis();
         RebindRealizedRows();
+        RefreshDownloadQueue();
+    }
+
+    private void OnDownloadTasksChanged()
+    {
+        if (DispatcherQueue.HasThreadAccess) RefreshDownloadQueue();
+        else DispatcherQueue.TryEnqueue(RefreshDownloadQueue);
+    }
+
+    private void ClearCompletedDownloads_Click(object sender, RoutedEventArgs e)
+    {
+        DownloadManager.ClearFinished();
+    }
+
+    private void RefreshDownloadQueue()
+    {
+        var tasks = DownloadManager.SnapshotTasks();
+        if (tasks.Count == 0)
+        {
+            DownloadQueueCard.Visibility = Visibility.Collapsed;
+            DownloadQueueList.Children.Clear();
+            return;
+        }
+
+        DownloadQueueCard.Visibility = Visibility.Visible;
+        var activeCount = tasks.Count(t => t.Status is DownloadTaskStatus.Queued or DownloadTaskStatus.Downloading);
+        DownloadQueueCount.Text = activeCount > 0 ? $"({activeCount}/{tasks.Count})" : $"({tasks.Count})";
+        ClearCompletedDownloadsBtn.IsEnabled = tasks.Any(t => t.Status is DownloadTaskStatus.Completed or DownloadTaskStatus.Failed);
+
+        var dark = ThemedDialogs.IsAppDark;
+        var headingBrush = (Brush)Application.Current.Resources["HeadingBrush"];
+        var mutedBrush = (Brush)Application.Current.Resources["MutedBrush"];
+        var successBrush = new SolidColorBrush(dark
+            ? Windows.UI.Color.FromArgb(255, 0x6E, 0xE7, 0xB7)
+            : Windows.UI.Color.FromArgb(255, 0x11, 0x7A, 0x46));
+        var errorBrush = new SolidColorBrush(dark
+            ? Windows.UI.Color.FromArgb(255, 0xF8, 0x71, 0x71)
+            : Windows.UI.Color.FromArgb(255, 0xDC, 0x26, 0x26));
+        var accentBrush = (Brush)Application.Current.Resources["AccentBrush"];
+
+        DownloadQueueList.Children.Clear();
+        foreach (var task in tasks.Take(20))
+        {
+            var row = new Grid { ColumnSpacing = 10, Padding = new Thickness(6, 4, 6, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { Spacing = 3 };
+            var titleText = string.IsNullOrWhiteSpace(task.Artist)
+                ? task.Title
+                : $"{task.Title} · {task.Artist}";
+            left.Children.Add(new TextBlock
+            {
+                Text = titleText,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Medium,
+                Foreground = headingBrush,
+                MaxLines = 1,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            });
+
+            if (task.Status == DownloadTaskStatus.Downloading)
+            {
+                left.Children.Add(new ProgressBar
+                {
+                    Minimum = 0,
+                    Maximum = 100,
+                    Value = task.ProgressPercent,
+                    IsIndeterminate = task.ProgressPercent <= 0,
+                    Height = 3,
+                });
+            }
+            else if (task.Status == DownloadTaskStatus.Failed && !string.IsNullOrWhiteSpace(task.ErrorMessage))
+            {
+                left.Children.Add(new TextBlock
+                {
+                    Text = task.ErrorMessage,
+                    FontSize = 11.5,
+                    Foreground = errorBrush,
+                    MaxLines = 1,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+            }
+
+            var (statusText, statusBrush) = task.Status switch
+            {
+                DownloadTaskStatus.Queued => (LocalizationService.Get("Download status queued"), mutedBrush),
+                DownloadTaskStatus.Downloading => (
+                    task.ProgressPercent > 0
+                        ? string.Format(LocalizationService.Get("Download status downloading percent"), task.ProgressPercent)
+                        : LocalizationService.Get("Download status downloading"),
+                    accentBrush),
+                DownloadTaskStatus.Completed => (LocalizationService.Get("Download status completed"), successBrush),
+                _ => (LocalizationService.Get("Download status failed"), errorBrush),
+            };
+            var statusLabel = new TextBlock
+            {
+                Text = statusText,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = statusBrush,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+            Grid.SetColumn(statusLabel, 1);
+
+            row.Children.Add(left);
+            row.Children.Add(statusLabel);
+
+            if (task.Status == DownloadTaskStatus.Completed &&
+                (!string.IsNullOrWhiteSpace(task.FilePath) || !string.IsNullOrWhiteSpace(task.Directory)))
+            {
+                var capturedFile = task.FilePath;
+                var capturedDir = task.Directory;
+                var openBtn = new Button
+                {
+                    Width = 28,
+                    Height = 28,
+                    Padding = new Thickness(0),
+                    CornerRadius = new CornerRadius(6),
+                    BorderThickness = new Thickness(0),
+                    Background = new SolidColorBrush(Colors.Transparent),
+                    Content = new FontIcon { Glyph = "\uE838", FontSize = 13, Foreground = mutedBrush },
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                ToolTipService.SetToolTip(openBtn, LocalizationService.Get("Open folder"));
+                openBtn.Click += (_, _) => DownloadManager.OpenFolderOrSelectFile(capturedFile, capturedDir);
+                Grid.SetColumn(openBtn, 2);
+                row.Children.Add(openBtn);
+            }
+
+            DownloadQueueList.Children.Add(row);
+        }
     }
 
     public async Task LoadAsync(bool silent = false)

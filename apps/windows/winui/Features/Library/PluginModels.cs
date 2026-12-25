@@ -269,6 +269,7 @@ public sealed class PluginDownloadResponse
     public string Directory { get; init; } = "";
     public bool LyricsSaved { get; init; }
     public string Error { get; init; } = "";
+    public string ErrorCode { get; init; } = "";
 
     public static PluginDownloadResponse From(JsonElement root) => new()
     {
@@ -277,6 +278,7 @@ public sealed class PluginDownloadResponse
         Directory = PluginInfo.Str(root, "directory"),
         LyricsSaved = PluginInfo.Bool(root, "lyricsSaved"),
         Error = PluginInfo.Str(root, "error"),
+        ErrorCode = PluginInfo.Str(root, "errorCode"),
     };
 }
 

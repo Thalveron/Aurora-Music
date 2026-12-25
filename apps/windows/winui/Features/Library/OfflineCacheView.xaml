@@ -67,6 +67,36 @@
                 </Border>
             </Grid>
 
+            <!-- Live Download Queue Card (auto-shown when active or recent download tasks exist) -->
+            <Border x:Name="DownloadQueueCard" Visibility="Collapsed"
+                    CornerRadius="14" Padding="16,12"
+                    Background="{StaticResource FieldBrush}"
+                    BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1">
+                <StackPanel Spacing="8">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <FontIcon Glyph="&#xE896;" FontSize="13.5" Foreground="{StaticResource AccentBrush}" />
+                            <TextBlock x:Name="DownloadQueueTitle" Text="下载队列" FontSize="13.5" FontWeight="SemiBold"
+                                       Foreground="{StaticResource HeadingBrush}" VerticalAlignment="Center" />
+                            <TextBlock x:Name="DownloadQueueCount" FontSize="12"
+                                       Foreground="{StaticResource MutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+                        <Button x:Name="ClearCompletedDownloadsBtn" Grid.Column="1"
+                                Click="ClearCompletedDownloads_Click"
+                                Style="{StaticResource SettingsActionButtonStyle}"
+                                Height="26" CornerRadius="13" Padding="10,0" FontSize="11.5"
+                                Content="清除已完成" />
+                    </Grid>
+                    <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
+                        <StackPanel x:Name="DownloadQueueList" Spacing="6" />
+                    </ScrollViewer>
+                </StackPanel>
+            </Border>
+
             <Grid x:Name="ToolbarGrid" ColumnSpacing="10" SizeChanged="ToolbarGrid_SizeChanged">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />

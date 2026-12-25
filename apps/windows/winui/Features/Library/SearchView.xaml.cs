@@ -1440,11 +1440,10 @@ public sealed partial class SearchView : UserControl, ITrackRatingConsumer
     {
         if (_backend is null) return;
         if (trigger is not null) trigger.IsEnabled = false;
-        ShowToast(string.Format(LocalizationService.Get("Downloading track"), track.Title));
         try
         {
-            var res = await _backend.DownloadPluginTrackAsync(track);
-            if (res.Ok)
+            var res = await DownloadManager.DownloadPluginTrackAsync(_backend, track, XamlRoot);
+            if (res is { Ok: true })
             {
                 _downloadedTrackKeys.Add(track.Key);
                 if (trigger is not null)
@@ -1465,18 +1464,11 @@ public sealed partial class SearchView : UserControl, ITrackRatingConsumer
                 {
                     RenderResults();
                 }
-                var msg = res.LyricsSaved
-                    ? LocalizationService.Get("Downloaded with lyrics")
-                    : LocalizationService.Get("Download succeeded");
-                ShowToast(msg);
             }
-            else
-            {
-                var err = string.IsNullOrWhiteSpace(res.Error)
-                    ? LocalizationService.Get("Download failed")
-                    : $"{LocalizationService.Get("Download failed: ")}{res.Error}";
-                ShowToast(err);
-            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancellation handled by DownloadManager
         }
         catch (Exception ex)
         {

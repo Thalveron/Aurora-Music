@@ -49,6 +49,13 @@ public sealed partial class NavItem : UserControl
     public void SetBadgeVisible(bool visible) =>
         BadgeDot.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
+    public void SetActivityVisible(bool active, string? countText = null)
+    {
+        ActivityRing.IsActive = active;
+        ActivityRing.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        SetSuffix(active ? countText : null);
+    }
+
     public void SetTextOnlyMode()
     {
         _isTextOnlyMode = true;

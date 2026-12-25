@@ -429,9 +429,28 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
             plugins.cacheTrack(cached)
             pluginScope.launch(Dispatchers.IO) {
                 try {
-                    val targetDir = desk.downloadTarget() ?: File(dataDir, "downloads").toPath().also {
-                        runCatching { java.nio.file.Files.createDirectories(it) }
+                    val targetDir = resolveConfiguredDownloadDir(desk.session.downloadDir)
+                    if (targetDir == null) {
+                        send(buildJsonObject {
+                            put("type", "pluginDownload")
+                            put("req", req)
+                            put("ok", false)
+                            put("errorCode", "DOWNLOAD_DIR_NOT_SET")
+                            put("error", tr("尚未设置下载目录，请先选择保存位置", "No download folder is set yet. Please choose a save location first."))
+                        }.toString())
+                        return@launch
                     }
+                    send(buildJsonObject {
+                        put("type", "downloadProgress")
+                        put("req", req)
+                        put("index", 0)
+                        put("total", 1)
+                        put("title", cached.title)
+                        put("artist", cached.artist)
+                        put("downloadedBytes", 0L)
+                        put("totalBytes", -1L)
+                        put("percent", 0)
+                    }.toString())
                     val (savedPath, lyricsSaved) = plugins.downloadTrack(
                         item = cached,
                         targetDir = targetDir,
@@ -446,6 +465,20 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
                                 }.orEmpty()
                                 if (cues.isEmpty()) "" else formatPluginCuesAsLrc(auroraTrack, cues)
                             }
+                        },
+                        onProgress = { dl, tot ->
+                            val pct = if (tot > 0L) ((dl.toDouble() / tot.toDouble()) * 100.0).toInt().coerceIn(0, 99) else 0
+                            send(buildJsonObject {
+                                put("type", "downloadProgress")
+                                put("req", req)
+                                put("index", 0)
+                                put("total", 1)
+                                put("title", cached.title)
+                                put("artist", cached.artist)
+                                put("downloadedBytes", dl)
+                                put("totalBytes", tot)
+                                put("percent", pct)
+                            }.toString())
                         },
                     )
                     val normTarget = targetDir.toAbsolutePath().normalize()
@@ -464,6 +497,8 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
                         put("directory", targetDir.toString())
                         put("lyricsSaved", lyricsSaved)
                     }.toString())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                     DiagLogger.warn("Plugins", "Plugin download failed: $msg")
