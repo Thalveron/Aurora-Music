@@ -280,7 +280,7 @@ data class Session(val queue: List<Track> = emptyList(), val index: Int = 0, val
                    val playerLyricFollowCover: Boolean = true, val overlayLyricFollowCover: Boolean = true,
                    val playerLyricStyle: String = "DEFAULT",
                    val lyricServices: List<String> = emptyList(), val lyricSources: List<LyricSource> = emptyList(), val backgroundMode: Backdrop = Backdrop.BLUR,
-                   val backgroundUrl: String = "", val backgroundVideoUrl: String = "", val backgroundVideoFile: String = "", val downloadDir: String = "", val playlistSync: List<SyncedPlaylist> = emptyList(), val checkActiveSec: Int = 3, val checkIdleSec: Int = 30, val checkTraySec: Int = 60,
+                   val backgroundUrl: String = "", val backgroundVideoUrl: String = "", val backgroundVideoFile: String = "", val downloadDir: String = "", val downloadQuality: String = "original", val askDownloadQuality: Boolean = true, val playlistSync: List<SyncedPlaylist> = emptyList(), val checkActiveSec: Int = 3, val checkIdleSec: Int = 30, val checkTraySec: Int = 60,
                    val uploads: UploadSettings = UploadSettings(), val uploadLog: List<UploadLogEntry> = emptyList(),
                    val hiddenPages: Set<String> = emptySet(), val navOrder: List<String> = emptyList(), val hiddenHome: Set<HomeSection> = emptySet(), val onlineArtwork: Boolean = true, val shortcuts: Map<String, String> = emptyMap(),
                    val overlayX: Int = Int.MIN_VALUE, val overlayY: Int = Int.MIN_VALUE, val overlayWidth: Int = 720,

@@ -875,6 +875,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                 }.toString())
             } else {
                 val page = all.drop(offset).take(limit)
+                val checkAvail = scope == "playlist" || scope == "favorites"
                 send(buildJsonObject {
                     put("type", "tracks")
                     put("req", req)
@@ -885,7 +886,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     put("artist", artist)
                     put("offset", offset)
                     put("total", all.size)
-                    put("tracks", buildJsonArray { page.forEach { add(trackJson(it)) } })
+                    put("tracks", buildJsonArray { page.forEach { add(trackJson(it, checkAvailability = checkAvail)) } })
                 }.toString())
             }
         }
@@ -1432,6 +1433,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
         "downloadBatch" -> {
             val req = number(command, "req") ?: 0
             val keys = stringList(command, "keys").orEmpty().distinct()
+            val requestedQuality = text(command, "quality").orEmpty().ifBlank { desk.session.downloadQuality }
             Thread({
                 fun formatLrcTime(ms: Long): String {
                     val safe = ms.coerceAtLeast(0L)
@@ -1583,11 +1585,16 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     emitProgress(index, track, 0L, -1L)
                     val res = runCatching {
                         val savedPath: java.nio.file.Path = when (api) {
-                            is Subsonic -> api.download(
-                                ServerSong(track, starred = false, suffix = track.format),
-                                targetDir,
-                                onProgress = { dl, tot -> emitProgress(index, track, dl, tot) },
-                            )
+                            is Subsonic -> {
+                                val (maxBitRate, transcodeFmt) = resolveDownloadQuality(requestedQuality, supportsTranscode = true)
+                                api.download(
+                                    ServerSong(track, starred = false, suffix = track.format),
+                                    targetDir,
+                                    maxBitRate = maxBitRate,
+                                    transcodeFormat = transcodeFmt,
+                                    onProgress = { dl, tot -> emitProgress(index, track, dl, tot) },
+                                )
+                            }
                             else -> {
                                 val target = api.streamTarget(track)
                                 val ext = track.format.lowercase().filter { it in 'a'..'z' || it.isDigit() }.take(12).ifBlank { "mp3" }
@@ -2106,6 +2113,57 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
         else -> return false
     }
     return true
+}
+
+internal fun computeLocalFolderSongCounts(
+    folders: List<String>,
+    tracks: List<Track>,
+): Pair<Int, Map<String, Int>> {
+    val localTracks = tracks.filter { it.source.isEmpty() && it.id.isNotBlank() }
+    val normalizedPaths = localTracks.mapNotNull { track ->
+        runCatching { java.nio.file.Path.of(track.id).toAbsolutePath().normalize() }.getOrNull()
+    }
+    val counts = LinkedHashMap<String, Int>(folders.size)
+    for (folder in folders) {
+        val normFolder = runCatching { java.nio.file.Path.of(folder).toAbsolutePath().normalize() }.getOrNull()
+        counts[folder] = if (normFolder == null) {
+            0
+        } else {
+            normalizedPaths.count { it.startsWith(normFolder) }
+        }
+    }
+    return localTracks.size to counts
+}
+
+internal fun resolveDownloadQuality(requested: String, supportsTranscode: Boolean): Pair<Int, String> {
+    if (!supportsTranscode) return 0 to ""
+    return when (requested.trim().lowercase()) {
+        "320", "320k", "high" -> 320 to "mp3"
+        "192", "192k", "standard" -> 192 to "mp3"
+        "128", "128k", "low" -> 128 to "mp3"
+        else -> 0 to ""
+    }
+}
+
+internal fun resolvePluginDownloadQuality(requested: String, available: List<String>): String {
+    val clean = available.map { it.trim() }.filter { it.isNotEmpty() }
+    if (clean.isEmpty()) return "standard"
+    val req = requested.trim().lowercase()
+    clean.firstOrNull { it.equals(req, ignoreCase = true) }?.let { return it }
+    val rankOrder = listOf("flac24bit", "hires", "flac", "lossless", "320k", "320", "high", "192k", "192", "standard", "128k", "128", "low")
+    fun score(q: String): Int {
+        val lower = q.lowercase()
+        val idx = rankOrder.indexOfFirst { lower == it || lower.contains(it) }
+        return if (idx >= 0) idx else rankOrder.size
+    }
+    val sorted = clean.sortedBy { score(it) }
+    return when (req) {
+        "", "original", "lossless", "flac" -> sorted.first()
+        "320", "320k", "high" -> sorted.firstOrNull { score(it) >= score("320k") } ?: sorted.last()
+        "192", "192k", "standard" -> sorted.firstOrNull { score(it) >= score("192k") } ?: sorted.last()
+        "128", "128k", "low" -> sorted.last()
+        else -> sorted.first()
+    }
 }
 
 internal fun resolveConfiguredDownloadDir(raw: String): java.nio.file.Path? {

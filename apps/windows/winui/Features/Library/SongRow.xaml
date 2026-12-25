@@ -175,10 +175,25 @@
                             </Border>
                         </Grid>
                     </Border>
-                    <TextBlock x:Name="TableTitleText" Grid.Column="1" FontSize="13"
-                               Foreground="{StaticResource TextBrush}"
-                               TextTrimming="CharacterEllipsis" MaxLines="1"
-                               VerticalAlignment="Center" />
+                    <Grid Grid.Column="1" ColumnSpacing="6" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="TableTitleText" Grid.Column="0" FontSize="13"
+                                   Foreground="{StaticResource TextBrush}"
+                                   TextTrimming="CharacterEllipsis" MaxLines="1"
+                                   VerticalAlignment="Center" />
+                        <Border x:Name="TableUnavailableBadge" Grid.Column="1"
+                                CornerRadius="4" Padding="5,1"
+                                Background="{StaticResource HoverBrush}"
+                                BorderBrush="{StaticResource HairlineBrush}" BorderThickness="1"
+                                VerticalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock x:Name="TableUnavailableText" FontSize="10" FontWeight="SemiBold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       TextWrapping="NoWrap" MaxLines="1" />
+                        </Border>
+                    </Grid>
                 </Grid>
 
                 <!-- 2: 艺人 -->

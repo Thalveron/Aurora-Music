@@ -278,10 +278,27 @@ internal class BackendContext(
         }
     }
 
+    /**
+     * Lightweight track availability check used for playlists and favorites:
+     * - Local tracks: verifies the audio file still exists on disk.
+     * - Server tracks: checks whether the server is connected or a valid offline audio cache exists.
+     */
+    fun evaluateTrackAvailability(t: Track): String {
+        if (t.isPluginTrack || t.isRadioTrack || t.streamUrl.isNotEmpty()) return ""
+        if (t.source.isEmpty()) {
+            return if (File(t.id).isFile) "" else "missing_file"
+        }
+        if (desk.apiFor(t) != null) return ""
+        val hasCache = desk.audioCache.cachedFile(t, desk.session.bitrate, desk.session.format) != null ||
+            desk.audioCache.cachedFile(t, 0, "raw") != null
+        return if (hasCache) "" else "server_offline"
+    }
+
     fun trackJson(
         t: Track,
         playCountOverride: Int? = null,
         mergedSources: List<String>? = null,
+        checkAvailability: Boolean = false,
     ): JsonElement {
         val stat = desk.playStat(t)
         val pid = resolvePluginId(t)
@@ -291,6 +308,7 @@ internal class BackendContext(
         val filePath = desk.filePathOf(t)
         val fmt = desk.formatOf(t)
         val tier = TrackVersions.detectTier(t, filePath, specs, fmt).id
+        val unavailableReason = if (checkAvailability) evaluateTrackAvailability(t) else ""
         return buildJsonObject {
             put("id", t.id)
             put("key", t.key)
@@ -318,6 +336,7 @@ internal class BackendContext(
             put("favorite", desk.isFavorite(t))
             put("userRating", desk.userRatingOf(t))
             put("canRate", desk.supportsRating(t))
+            if (unavailableReason.isNotEmpty()) put("unavailableReason", unavailableReason)
             if (!mergedSources.isNullOrEmpty()) {
                 put("mergedSources", mergedSources.joinToString(" / "))
             }
@@ -939,6 +958,11 @@ internal class BackendContext(
                 }
             })
             put("folders", buildJsonArray { session.folders.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+            val (localCount, folderCounts) = computeLocalFolderSongCounts(session.folders, desk.library)
+            put("localSongCount", localCount)
+            put("folderSongCounts", buildJsonObject {
+                folderCounts.forEach { (folder, count) -> put(folder, count) }
+            })
             put("version", runCatching { Updates.version }.getOrDefault("dev"))
             put("message", desk.message)
             put("messageId", desk.messageId)
@@ -1181,6 +1205,8 @@ internal class BackendContext(
         put("overlayLocked", s.overlayLocked)
         put("overlayX", s.overlayX)
         put("downloadDir", s.downloadDir)
+        put("downloadQuality", s.downloadQuality)
+        put("askDownloadQuality", s.askDownloadQuality)
         put("cacheDirectory", s.cacheDirectory)
         put("effectiveCacheDir", desk.audioCache.directory().absolutePath)
         put("cacheUsedBytes", desk.audioCache.totalBytes())

@@ -313,6 +313,43 @@ public sealed partial class MainWindow : Window
         else DispatcherQueue.TryEnqueue(Go);
     }
 
+    public async Task<(string DownloadQuality, bool AskDownloadQuality)> GetDownloadQualitySettingsAsync()
+    {
+        if (_playbackSettings is not null)
+        {
+            return (
+                string.IsNullOrWhiteSpace(_playbackSettings.DownloadQuality) ? "original" : _playbackSettings.DownloadQuality,
+                _playbackSettings.AskDownloadQuality);
+        }
+        if (_backend is null) return ("original", true);
+        try
+        {
+            var settings = await _settingsStore.LoadAsync(force: true, SettingsChangeKind.General);
+            return (
+                string.IsNullOrWhiteSpace(settings?.DownloadQuality) ? "original" : settings.DownloadQuality,
+                settings?.AskDownloadQuality ?? true);
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("MainWindow.GetDownloadQualitySettingsAsync", ex.Message);
+            return ("original", true);
+        }
+    }
+
+    public async Task SaveDownloadQualitySettingsAsync(string quality, bool askBeforeDownload)
+    {
+        if (_backend is null) return;
+        var normalized = quality.Trim().ToLowerInvariant() is "320" or "192" or "128" ? quality.Trim().ToLowerInvariant() : "original";
+        await _settingsStore.PatchAsync(
+            new Dictionary<string, object?>
+            {
+                ["downloadQuality"] = normalized,
+                ["askDownloadQuality"] = askBeforeDownload,
+            },
+            SettingsChangeKind.General);
+        BuildGeneralStorageRows();
+    }
+
     private void UpdateDownloadSidebarIndicator()
     {
         var active = DownloadManager.ActiveCount;
@@ -1062,6 +1099,7 @@ public sealed partial class MainWindow : Window
         else if (state.LibraryRevision != _lastLibraryRevision)
         {
             _lastLibraryRevision = state.LibraryRevision;
+            if (SettingsPanel.Visibility == Visibility.Visible) BuildGeneralLibraryRows();
             if (_activeCollection is not null && _activeCollection.Scope != "serverPlaylist")
             {
                 _ = _activeCollection.RefreshAsync(silent: true);

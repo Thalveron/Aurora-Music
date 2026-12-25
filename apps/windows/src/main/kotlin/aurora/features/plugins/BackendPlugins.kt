@@ -412,7 +412,7 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
             val pluginId = text(command, "pluginId").orEmpty()
             val trackId = text(command, "trackId").orEmpty()
             val trackKey = text(command, "trackKey").orEmpty()
-            val quality = text(command, "quality").orEmpty().ifBlank { "standard" }
+            val requestedQuality = text(command, "quality").orEmpty().ifBlank { desk.session.downloadQuality }
             val fallbackItem = PluginTrack(
                 id = trackId,
                 pluginId = pluginId,
@@ -451,10 +451,11 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
                         put("totalBytes", -1L)
                         put("percent", 0)
                     }.toString())
+                    val resolvedQuality = resolvePluginDownloadQuality(requestedQuality, cached.qualities)
                     val (savedPath, lyricsSaved) = plugins.downloadTrack(
                         item = cached,
                         targetDir = targetDir,
-                        quality = quality,
+                        quality = resolvedQuality,
                         lyricFallback = { auroraTrack ->
                             val sources = desk.session.effectiveLyricSources()
                             if (sources.isEmpty()) {

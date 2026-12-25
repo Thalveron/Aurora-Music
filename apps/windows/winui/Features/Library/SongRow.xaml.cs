@@ -53,6 +53,23 @@ public sealed partial class SongRow : UserControl
         TableDropIndicatorBottom.Visibility = showBottom ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    public void SetUnavailableState(string? unavailableReason)
+    {
+        if (string.IsNullOrEmpty(unavailableReason))
+        {
+            TableGrid.Opacity = 1.0;
+            TableFormatBadge.Opacity = 1.0;
+            TableUnavailableBadge.Visibility = Visibility.Collapsed;
+            return;
+        }
+        TableGrid.Opacity = 0.52;
+        TableFormatBadge.Opacity = 0.60;
+        TableUnavailableBadge.Visibility = Visibility.Visible;
+        TableUnavailableText.Text = string.Equals(unavailableReason, "missing_file", StringComparison.Ordinal)
+            ? LocalizationService.Get("Track missing file")
+            : LocalizationService.Get("Track server offline");
+    }
+
     public void SetDragging(bool dragging)
     {
         _isDragging = dragging;

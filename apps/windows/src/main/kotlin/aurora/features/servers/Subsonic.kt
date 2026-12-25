@@ -921,11 +921,19 @@ class Subsonic(address: String, val user: String, private val password: String, 
     internal fun download(
         song: ServerSong,
         directory: Path,
+        maxBitRate: Int = 0,
+        transcodeFormat: String = "",
         onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
     ): Path {
         requireSong(song.track)
         require(Files.isDirectory(directory)) { tr("请选择下载目录", "Choose a download folder") }
-        val req = HttpRequest.newBuilder(URI(downloadUrl(song.track))).timeout(Duration.ofSeconds(30)).GET().build()
+        val normalizedFmt = transcodeFormat.trim().lowercase().takeIf { it in audioExtensions } ?: "mp3"
+        val requestUrl = if (maxBitRate > 0) {
+            stream(song.track, maxBitRate, normalizedFmt)
+        } else {
+            downloadUrl(song.track)
+        }
+        val req = HttpRequest.newBuilder(URI(requestUrl)).timeout(Duration.ofSeconds(30)).GET().build()
         val res = client.send(req, HttpResponse.BodyHandlers.ofInputStream())
         return res.body().buffered().use { input ->
             check(res.statusCode() == 200) { tf("下载失败：HTTP %d", "Download failed: HTTP %d", res.statusCode()) }
@@ -937,7 +945,11 @@ class Subsonic(address: String, val user: String, private val password: String, 
             val prefix = input.readNBytes(256).decodeToString().trimStart('\uFEFF', ' ', '\n', '\r', '\t')
             input.reset()
             check(!prefix.startsWith("{") && !prefix.startsWith("<")) { tr("服务器返回了错误文档", "Server returned an error document") }
-            val suffix = song.suffix.lowercase().takeIf { it in audioExtensions } ?: mimeExtensions[type] ?: "bin"
+            val suffix = if (maxBitRate > 0) {
+                normalizedFmt
+            } else {
+                song.suffix.lowercase().takeIf { it in audioExtensions } ?: mimeExtensions[type] ?: "bin"
+            }
             val stem = listOf(song.track.title, song.track.artist).filter(String::isNotBlank).joinToString(" - ")
             val expected = res.headers().firstValueAsLong("Content-Length").orElse(-1)
             val part = Files.createTempFile(directory, ".aurora-", ".tmp")

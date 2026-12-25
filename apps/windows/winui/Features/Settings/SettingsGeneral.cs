@@ -419,20 +419,25 @@ public sealed partial class MainWindow
         foreach (var folder in _state.Folders)
         {
             var path = folder;
+            var folderCount = _state.FolderSongCounts.TryGetValue(path, out var cnt) ? cnt : 0;
             var remove = ActionButton(T("移除", "Remove"));
             remove.Style = (Style)Application.Current.Resources["SettingsDangerButtonStyle"];
             remove.Click += async (_, _) =>
             {
                 if (_backend is not null)
                 {
-                    await ThemedDialogs.RunSafeAsync(() => _backend.RemoveFolderAsync(path), "SettingsGeneral.RemoveFolder");
+                    await ThemedDialogs.RunSafeAsync(async () =>
+                    {
+                        await _backend.RemoveFolderAsync(path);
+                        BuildGeneralLibraryRows();
+                    }, "SettingsGeneral.RemoveFolder");
                 }
             };
             AddSettingsRow(_generalLibraryRows, new SettingsRow
             {
                 Icon = "\uE8B7",
                 Title = Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar)),
-                Description = path,
+                Description = $"{path} · {string.Format(LocalizationService.Get("Song count label"), folderCount)}",
                 RowContent = remove,
             });
         }
@@ -464,10 +469,7 @@ public sealed partial class MainWindow
                 {
                     await _backend.ScanFoldersAsync();
                     await RefreshLocalCollectionViewsAsync();
-                    if (maintenanceRow is not null)
-                    {
-                        maintenanceRow.Description = T("本地音乐重新扫描完成", "Local rescan complete");
-                    }
+                    BuildGeneralLibraryRows();
                 }
                 catch (Exception ex)
                 {
@@ -486,7 +488,7 @@ public sealed partial class MainWindow
         {
             Icon = "\uE710",
             Title = T("曲库维护", "Library maintenance"),
-            Description = T("添加、重新扫描或检查丢失曲目", "Add, rescan, or find missing tracks"),
+            Description = string.Format(LocalizationService.Get("Local library maintenance count"), _state.LocalSongCount),
             RowContent = Horizontal(add, rescan, lost),
         };
         AddSettingsRow(_generalLibraryRows, maintenanceRow);
@@ -498,6 +500,69 @@ public sealed partial class MainWindow
         _generalStorageRows.Children.Add(FolderPathRow(
             T("服务器音乐下载目录", "Server download folder"),
             _playbackSettings?.DownloadDir ?? "", "downloadDir", "\uE896"));
+
+        var qualityOptions = new[]
+        {
+            ("original", LocalizationService.Get("Download quality original default")),
+            ("320", "320 kbps"),
+            ("192", "192 kbps"),
+            ("128", "128 kbps"),
+        };
+        var currentQuality = string.IsNullOrWhiteSpace(_playbackSettings?.DownloadQuality)
+            ? "original"
+            : _playbackSettings.DownloadQuality.Trim().ToLowerInvariant();
+        var qualityCombo = ThemedDialogs.ThemeCombo(new ComboBox
+        {
+            Style = (Style)Application.Current.Resources["SettingsComboStyle"],
+            Width = 220,
+        });
+        var selectedQualityIdx = 0;
+        for (var i = 0; i < qualityOptions.Length; i++)
+        {
+            qualityCombo.Items.Add(new ComboBoxItem { Content = qualityOptions[i].Item2, Tag = qualityOptions[i].Item1 });
+            if (string.Equals(qualityOptions[i].Item1, currentQuality, StringComparison.OrdinalIgnoreCase))
+            {
+                selectedQualityIdx = i;
+            }
+        }
+        qualityCombo.SelectedIndex = selectedQualityIdx;
+        qualityCombo.SelectionChanged += async (_, _) =>
+        {
+            if (_buildingExtraSettings || _backend is null) return;
+            if (qualityCombo.SelectedItem is ComboBoxItem item && item.Tag is string tag)
+            {
+                await ThemedDialogs.RunSafeAsync(
+                    () => _settingsStore.PatchAsync("downloadQuality", tag, SettingsChangeKind.General),
+                    "SettingsGeneral.DownloadQuality");
+            }
+        };
+        AddSettingsRow(_generalStorageRows, new SettingsRow
+        {
+            Icon = "\uE9E9",
+            Title = LocalizationService.Get("Default download quality"),
+            Description = LocalizationService.Get("Default download quality desc"),
+            RowContent = qualityCombo,
+        });
+
+        var askToggle = new ToggleSwitch
+        {
+            Style = (Style)Application.Current.Resources["SettingsToggleStyle"],
+            IsOn = _playbackSettings?.AskDownloadQuality ?? true,
+        };
+        askToggle.Toggled += async (_, _) =>
+        {
+            if (_buildingExtraSettings || _backend is null) return;
+            await ThemedDialogs.RunSafeAsync(
+                () => _settingsStore.PatchAsync("askDownloadQuality", askToggle.IsOn, SettingsChangeKind.General),
+                "SettingsGeneral.AskDownloadQuality");
+        };
+        AddSettingsRow(_generalStorageRows, new SettingsRow
+        {
+            Icon = "\uE897",
+            Title = LocalizationService.Get("Ask quality before downloading"),
+            Description = LocalizationService.Get("Ask quality before downloading desc"),
+            RowContent = askToggle,
+        });
         var customCacheDir = _playbackSettings?.CacheDirectory ?? "";
         var effectiveCacheDir = !string.IsNullOrWhiteSpace(customCacheDir)
             ? customCacheDir

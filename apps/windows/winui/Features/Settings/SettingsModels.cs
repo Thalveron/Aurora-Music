@@ -40,6 +40,8 @@ public sealed class PlaybackSettingsDto
     public int OverlayX { get; init; }
     public int OverlayY { get; init; }
     public string DownloadDir { get; init; } = "";
+    public string DownloadQuality { get; init; } = "original";
+    public bool AskDownloadQuality { get; init; } = true;
     public string CacheDirectory { get; init; } = "";
     public string EffectiveCacheDir { get; init; } = "";
     public long CacheUsedBytes { get; init; }
@@ -92,6 +94,8 @@ public sealed class PlaybackSettingsDto
         OverlayX = Int(root, "overlayX"),
         OverlayY = Int(root, "overlayY"),
         DownloadDir = Text(root, "downloadDir"),
+        DownloadQuality = string.IsNullOrWhiteSpace(Text(root, "downloadQuality")) ? "original" : Text(root, "downloadQuality"),
+        AskDownloadQuality = BoolOrDefault(root, "askDownloadQuality", true),
         CacheDirectory = Text(root, "cacheDirectory"),
         EffectiveCacheDir = Text(root, "effectiveCacheDir"),
         CacheUsedBytes = root.TryGetProperty("cacheUsedBytes", out var cb) && cb.TryGetInt64(out var cbv) ? cbv : 0L,

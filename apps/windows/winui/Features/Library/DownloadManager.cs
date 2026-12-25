@@ -249,6 +249,213 @@ public static class DownloadManager
         return picked;
     }
 
+    private static bool SupportsServerTranscode(TrackDto track)
+    {
+        if (!track.IsServer) return false;
+        var accounts = App.Main?.CurrentAccounts ?? Array.Empty<AccountInfo>();
+        var matched = accounts.FirstOrDefault(a => string.Equals(a.Key, track.Source, StringComparison.Ordinal));
+        return matched is null
+            || string.IsNullOrWhiteSpace(matched.Protocol)
+            || string.Equals(matched.Protocol, "subsonic", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string BuildOriginalTrackLabel(TrackDto track)
+    {
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(track.Format)) parts.Add(track.Format.Trim().ToUpperInvariant());
+        if (track.BitRate > 0) parts.Add($"{track.BitRate} kbps");
+        if (track.FileBytes > 0) parts.Add(TrackFormatters.FormatBytes(track.FileBytes));
+        var baseLabel = LocalizationService.Get("Download quality original");
+        return parts.Count > 0 ? $"{baseLabel} ({string.Join(" · ", parts)})" : baseLabel;
+    }
+
+    private static string NormalizeSettingQuality(string? raw)
+    {
+        var q = (raw ?? "").Trim().ToLowerInvariant();
+        if (q is "320" or "320k" or "high") return "320";
+        if (q is "192" or "192k" or "standard") return "192";
+        if (q is "128" or "128k" or "low") return "128";
+        return "original";
+    }
+
+    private static async Task<string?> ShowQualityPickerDialogAsync(
+        XamlRoot? xamlRoot,
+        string dialogTitle,
+        IReadOnlyList<(string Value, string Label)> options,
+        string defaultValue,
+        string? noteText,
+        bool canRememberAsDefault)
+    {
+        if (xamlRoot is null || options.Count == 0) return defaultValue;
+
+        var dark = ThemedDialogs.IsAppDark;
+        var list = new ListView
+        {
+            SelectionMode = ListViewSelectionMode.Single,
+            MaxHeight = 220,
+            ItemsSource = options.Select(o => o.Label).ToList(),
+        };
+        var initialIdx = 0;
+        for (var i = 0; i < options.Count; i++)
+        {
+            if (string.Equals(options[i].Value, defaultValue, StringComparison.OrdinalIgnoreCase))
+            {
+                initialIdx = i;
+                break;
+            }
+        }
+        list.SelectedIndex = initialIdx;
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 340 };
+        panel.Children.Add(list);
+        if (!string.IsNullOrWhiteSpace(noteText))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = noteText,
+                FontSize = 12,
+                Foreground = ThemedDialogs.SecondaryTextBrush(dark),
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+
+        CheckBox? rememberCheck = null;
+        if (canRememberAsDefault)
+        {
+            rememberCheck = new CheckBox
+            {
+                Content = LocalizationService.Get("Set default quality and do not ask"),
+                IsChecked = false,
+            };
+            panel.Children.Add(rememberCheck);
+        }
+
+        var dialog = new ContentDialog
+        {
+            Title = dialogTitle,
+            Content = panel,
+            PrimaryButtonText = LocalizationService.Get("Download"),
+            CloseButtonText = LocalizationService.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+        };
+
+        var result = await ThemedDialogs.ShowSafeAsync(dialog, xamlRoot, context: "DownloadManager.PickQuality");
+        if (result != ContentDialogResult.Primary) return null;
+
+        var idx = Math.Clamp(list.SelectedIndex, 0, options.Count - 1);
+        var chosen = options[idx].Value;
+        if (rememberCheck?.IsChecked == true && App.Main is not null)
+        {
+            try
+            {
+                await App.Main.SaveDownloadQualitySettingsAsync(NormalizeSettingQuality(chosen), askBeforeDownload: false);
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Warn("DownloadManager.SaveDefaultQuality", ex.Message);
+            }
+        }
+        return chosen;
+    }
+
+    private static async Task<string?> ResolveServerSingleQualityAsync(TrackDto track, XamlRoot? xamlRoot)
+    {
+        var (defaultQuality, ask) = App.Main is not null
+            ? await App.Main.GetDownloadQualitySettingsAsync()
+            : ("original", true);
+
+        if (!ask) return defaultQuality;
+
+        var options = new List<(string Value, string Label)>
+        {
+            ("original", BuildOriginalTrackLabel(track)),
+        };
+        if (SupportsServerTranscode(track))
+        {
+            options.Add(("320", "320 kbps (MP3)"));
+            options.Add(("192", "192 kbps (MP3)"));
+            options.Add(("128", "128 kbps (MP3)"));
+        }
+
+        var title = string.IsNullOrWhiteSpace(track.Title)
+            ? LocalizationService.Get("Choose download quality")
+            : $"{LocalizationService.Get("Choose download quality")} · {track.Title.Trim()}";
+        return await ShowQualityPickerDialogAsync(
+            xamlRoot,
+            title,
+            options,
+            defaultQuality,
+            noteText: null,
+            canRememberAsDefault: true);
+    }
+
+    private static async Task<string?> ResolveBatchQualityAsync(int trackCount, XamlRoot? xamlRoot)
+    {
+        var (defaultQuality, ask) = App.Main is not null
+            ? await App.Main.GetDownloadQualitySettingsAsync()
+            : ("original", true);
+
+        if (!ask) return defaultQuality;
+
+        var options = new List<(string Value, string Label)>
+        {
+            ("original", LocalizationService.Get("Download quality original highest")),
+            ("320", "320 kbps"),
+            ("192", "192 kbps"),
+            ("128", "128 kbps"),
+        };
+        var title = string.Format(LocalizationService.Get("Download selected tracks title"), trackCount);
+        var note = LocalizationService.Get("Batch quality fallback hint");
+        return await ShowQualityPickerDialogAsync(
+            xamlRoot,
+            title,
+            options,
+            defaultQuality,
+            noteText: note,
+            canRememberAsDefault: true);
+    }
+
+    private static async Task<string?> ResolvePluginSingleQualityAsync(PluginTrackDto track, XamlRoot? xamlRoot, string fallbackQuality)
+    {
+        var (defaultQuality, ask) = App.Main is not null
+            ? await App.Main.GetDownloadQualitySettingsAsync()
+            : ("original", true);
+
+        if (!ask) return string.IsNullOrWhiteSpace(defaultQuality) ? fallbackQuality : defaultQuality;
+
+        var realQualities = track.Qualities
+            .Where(q => !string.IsNullOrWhiteSpace(q))
+            .Select(q => q.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (realQualities.Count == 0)
+        {
+            realQualities.Add(string.IsNullOrWhiteSpace(fallbackQuality) ? "standard" : fallbackQuality);
+        }
+
+        var options = realQualities.Select(q => (q, FormatPluginQualityLabel(q))).ToList();
+        var title = string.IsNullOrWhiteSpace(track.Title)
+            ? LocalizationService.Get("Choose download quality")
+            : $"{LocalizationService.Get("Choose download quality")} · {track.Title.Trim()}";
+        return await ShowQualityPickerDialogAsync(
+            xamlRoot,
+            title,
+            options,
+            defaultQuality,
+            noteText: null,
+            canRememberAsDefault: true);
+    }
+
+    private static string FormatPluginQualityLabel(string q) => q.Trim().ToLowerInvariant() switch
+    {
+        "flac24bit" or "hires" => "Hi-Res FLAC",
+        "flac" or "lossless" => "FLAC (SQ)",
+        "320k" or "320" or "high" => "320 kbps (HQ)",
+        "192k" or "192" => "192 kbps",
+        "128k" or "128" or "standard" => "128 kbps / Standard",
+        _ => q.Trim(),
+    };
+
     public static async Task<bool> DownloadServerTrackAsync(
         BackendClient backend,
         TrackDto track,
@@ -257,6 +464,9 @@ public static class DownloadManager
     {
         var dir = await EnsureDownloadDirectoryAsync(backend, xamlRoot);
         if (string.IsNullOrWhiteSpace(dir)) return false;
+
+        var chosenQuality = await ResolveServerSingleQualityAsync(track, xamlRoot);
+        if (chosenQuality is null) return false;
 
         var title = string.IsNullOrWhiteSpace(track.Title)
             ? LocalizationService.Get("Unknown track")
@@ -268,7 +478,7 @@ public static class DownloadManager
 
         try
         {
-            var res = await backend.DownloadBatchDetailedAsync(new[] { track.Key }, cancellationToken: cancellationToken);
+            var res = await backend.DownloadBatchDetailedAsync(new[] { track.Key }, quality: chosenQuality, cancellationToken: cancellationToken);
             if (string.Equals(res.ErrorCode, "DOWNLOAD_DIR_NOT_SET", StringComparison.Ordinal))
             {
                 UpdateTask(task, t =>
@@ -370,6 +580,9 @@ public static class DownloadManager
         var dir = await EnsureDownloadDirectoryAsync(backend, xamlRoot);
         if (string.IsNullOrWhiteSpace(dir)) return null;
 
+        var chosenQuality = await ResolveBatchQualityAsync(keys.Count, xamlRoot);
+        if (chosenQuality is null) return null;
+
         var displayTitle = string.IsNullOrWhiteSpace(label)
             ? string.Format(LocalizationService.Get("Added tracks to download queue"), keys.Count)
             : label;
@@ -380,7 +593,7 @@ public static class DownloadManager
 
         try
         {
-            var res = await backend.DownloadBatchDetailedAsync(keys, cancellationToken: cancellationToken);
+            var res = await backend.DownloadBatchDetailedAsync(keys, quality: chosenQuality, cancellationToken: cancellationToken);
             var finalDir = string.IsNullOrWhiteSpace(res.Directory) ? dir : res.Directory;
 
             if (res.Downloaded > 0)
@@ -473,6 +686,9 @@ public static class DownloadManager
         var dir = await EnsureDownloadDirectoryAsync(backend, xamlRoot);
         if (string.IsNullOrWhiteSpace(dir)) return null;
 
+        var chosenQuality = await ResolvePluginSingleQualityAsync(track, xamlRoot, quality);
+        if (chosenQuality is null) return null;
+
         var title = string.IsNullOrWhiteSpace(track.Title)
             ? LocalizationService.Get("Unknown track")
             : track.Title.Trim();
@@ -483,7 +699,7 @@ public static class DownloadManager
 
         try
         {
-            var res = await backend.DownloadPluginTrackAsync(track, quality, cancellationToken: cancellationToken);
+            var res = await backend.DownloadPluginTrackAsync(track, chosenQuality, cancellationToken: cancellationToken);
             if (res.Ok)
             {
                 var finalDir = string.IsNullOrWhiteSpace(res.Directory) ? dir : res.Directory;

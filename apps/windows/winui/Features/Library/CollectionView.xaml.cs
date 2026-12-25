@@ -1263,6 +1263,14 @@ public sealed partial class CollectionView : UserControl, ITrackRatingConsumer
         row.Invoked += async (_, _) =>
         {
             if (slot.Track is not { } currentTrack) return;
+            if (currentTrack.IsUnavailable)
+            {
+                var hint = string.Equals(currentTrack.UnavailableReason, "missing_file", StringComparison.Ordinal)
+                    ? LocalizationService.Get("Unavailable local file hint")
+                    : LocalizationService.Get("Unavailable server offline hint");
+                Aurora.WinUI.App.Main?.ShowGlobalToast(hint, InfoBarSeverity.Warning);
+                return;
+            }
             try { await PlayTrackAsync(currentTrack.Key, slot.Index); }
             catch (Exception ex) { AppLogger.Warn("CollectionView.Play", ex.Message); }
         };
@@ -1513,6 +1521,7 @@ public sealed partial class CollectionView : UserControl, ITrackRatingConsumer
         row.Artist = DisplayMeta(track.Artist);
         row.Album = DisplayMeta(track.Album);
         row.ApplyQualityBadge(track);
+        row.SetUnavailableState(track.UnavailableReason);
         row.PlayCountLabel = FormatPlayCount(track);
         row.IsFavorite = track.IsFavorite;
         row.Duration = TrackFormatters.FormatDuration(track.DurationMs);
@@ -2040,6 +2049,54 @@ public sealed partial class CollectionView : UserControl, ITrackRatingConsumer
             catch (Exception ex) { _ = ShowToastAsync("删除歌单失败：" + ex.Message); }
         };
         flyout.Items.Add(rename);
+        var unavailableTracks = _tracks.Where(t => t.IsUnavailable).ToList();
+        if (unavailableTracks.Count > 0 && string.IsNullOrEmpty(_openServerPlaylistId) && !string.IsNullOrEmpty(_playlist))
+        {
+            var removeUnavailable = new MenuFlyoutItem
+            {
+                Text = string.Format(LocalizationService.Get("Remove unavailable tracks"), unavailableTracks.Count),
+            };
+            removeUnavailable.Click += async (_, _) =>
+            {
+                var count = unavailableTracks.Count;
+                bool confirmed;
+                try
+                {
+                    confirmed = await ThemedDialogs.ShowConfirmDeleteAsync(
+                        this,
+                        LocalizationService.Get("Remove unavailable tracks title"),
+                        string.Format(LocalizationService.Get("Remove unavailable tracks confirm"), count),
+                        LocalizationService.Get("Remove unavailable tracks note"),
+                        LocalizationService.Get("Remove"));
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    AppLogger.Warn("CollectionView.RemoveUnavailableConfirm", ex.Message);
+                    return;
+                }
+                if (!confirmed) return;
+                try
+                {
+                    var keys = unavailableTracks.Select(t => t.Key).Distinct().ToList();
+                    await _backend.RemoveFromPlaylistAsync(_playlist, keys);
+                    PlaylistMutated?.Invoke("", "");
+                    await RefreshAsync(silent: true);
+                    Aurora.WinUI.App.Main?.ShowGlobalToast(
+                        string.Format(LocalizationService.Get("Removed unavailable tracks toast"), count),
+                        InfoBarSeverity.Success);
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    AppLogger.Error("CollectionView.RemoveUnavailable", "Failed to remove unavailable tracks", ex);
+                    Aurora.WinUI.App.Main?.ShowGlobalToast(
+                        $"{LocalizationService.Get("Operation failed")}: {ex.Message}",
+                        InfoBarSeverity.Error);
+                }
+            };
+            flyout.Items.Add(removeUnavailable);
+        }
         flyout.Items.Add(delete);
         flyout.ShowAt(PlaylistMoreButton);
     }

@@ -1,7 +1,11 @@
 package aurora
 
+import aurora.features.library.Track
+import aurora.features.library.computeLocalFolderSongCounts
 import aurora.features.library.downloadMedia
 import aurora.features.library.resolveConfiguredDownloadDir
+import aurora.features.library.resolveDownloadQuality
+import aurora.features.library.resolvePluginDownloadQuality
 import aurora.features.plugins.PluginManager
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -83,5 +87,50 @@ class DownloadSafetyTest {
         } finally {
             dataDir.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun localFolderSongCountsTrackPerFolderAndZeroFoldersAccurately() {
+        val root = Files.createTempDirectory("aurora-folder-count-test")
+        try {
+            val dirA = Files.createDirectory(root.resolve("A"))
+            val dirB = Files.createDirectory(root.resolve("B"))
+            val dirEmpty = Files.createDirectory(root.resolve("Empty"))
+            val subA = Files.createDirectory(dirA.resolve("Sub"))
+            val tracks = listOf(
+                Track(id = dirA.resolve("one.flac").toString(), title = "One", artist = "A", source = ""),
+                Track(id = subA.resolve("two.mp3").toString(), title = "Two", artist = "A", source = ""),
+                Track(id = dirB.resolve("three.wav").toString(), title = "Three", artist = "B", source = ""),
+                Track(id = "remote-1", title = "Remote", artist = "R", source = "srv1"),
+            )
+            val (total, perFolder) = computeLocalFolderSongCounts(
+                listOf(dirA.toString(), dirB.toString(), dirEmpty.toString()),
+                tracks,
+            )
+            assertEquals(3, total)
+            assertEquals(2, perFolder[dirA.toString()])
+            assertEquals(1, perFolder[dirB.toString()])
+            assertEquals(0, perFolder[dirEmpty.toString()])
+        } finally {
+            root.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
+    fun downloadQualityFallbackMapsTranscodeAndPluginTiers() {
+        assertEquals(0 to "", resolveDownloadQuality("original", supportsTranscode = true))
+        assertEquals(320 to "mp3", resolveDownloadQuality("320", supportsTranscode = true))
+        assertEquals(192 to "mp3", resolveDownloadQuality("192", supportsTranscode = true))
+        assertEquals(128 to "mp3", resolveDownloadQuality("128", supportsTranscode = true))
+        // Non-transcoding servers cleanly fall back to original without faking quality
+        assertEquals(0 to "", resolveDownloadQuality("320", supportsTranscode = false))
+        assertEquals(0 to "", resolveDownloadQuality("unknown", supportsTranscode = true))
+
+        // Plugin quality fallback
+        assertEquals("flac", resolvePluginDownloadQuality("original", listOf("128k", "320k", "flac")))
+        assertEquals("320k", resolvePluginDownloadQuality("320", listOf("128k", "320k", "flac")))
+        assertEquals("128k", resolvePluginDownloadQuality("192", listOf("128k", "flac")))
+        assertEquals("128k", resolvePluginDownloadQuality("128", listOf("128k", "320k")))
+        assertEquals("standard", resolvePluginDownloadQuality("320", emptyList()))
     }
 }

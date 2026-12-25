@@ -135,6 +135,9 @@ public sealed class TrackDto
     public int UserRating { get; set; }
     public bool CanRate { get; init; }
     public long PlayedAt { get; init; }
+    public string UnavailableReason { get; init; } = "";
+
+    public bool IsUnavailable => !string.IsNullOrEmpty(UnavailableReason);
 
     public bool IsPlugin =>
         string.Equals(SourceKind, "PLUGIN", StringComparison.OrdinalIgnoreCase)
@@ -182,6 +185,7 @@ public sealed class TrackDto
         UserRating = Math.Clamp(Int(element, "userRating"), 0, 5),
         CanRate = Bool(element, "canRate"),
         PlayedAt = Long(element, "playedAt"),
+        UnavailableReason = Text(element, "unavailableReason"),
     };
 
     private static string Text(JsonElement element, string name) =>
@@ -427,6 +431,8 @@ public sealed class BackendState
     public int HistoryRevision { get; init; }
     public IReadOnlyList<PlaylistInfo> Playlists { get; init; } = Array.Empty<PlaylistInfo>();
     public IReadOnlyList<string> Folders { get; init; } = Array.Empty<string>();
+    public int LocalSongCount { get; init; }
+    public IReadOnlyDictionary<string, int> FolderSongCounts { get; init; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     public string Version { get; init; } = "";
     public string Message { get; init; } = "";
     public int MessageId { get; init; }
@@ -568,6 +574,14 @@ public sealed class BackendState
                 if (item.ValueKind == JsonValueKind.String) folders.Add(item.GetString() ?? "");
             }
         }
+        var folderCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        if (root.TryGetProperty("folderSongCounts", out var countsElement) && countsElement.ValueKind == JsonValueKind.Object)
+        {
+            foreach (var prop in countsElement.EnumerateObject())
+            {
+                if (prop.Value.TryGetInt32(out var countVal)) folderCounts[prop.Name] = countVal;
+            }
+        }
 
         return new BackendState
         {
@@ -594,6 +608,8 @@ public sealed class BackendState
             HistoryRevision = Int(root, "historyRevision"),
             Playlists = playlists,
             Folders = folders,
+            LocalSongCount = Int(root, "localSongCount"),
+            FolderSongCounts = folderCounts,
             Version = Text(root, "version"),
             Message = Text(root, "message"),
             MessageId = Int(root, "messageId"),
@@ -2700,13 +2716,18 @@ public sealed class BackendClient : IDisposable
     }
 
     public async Task<DownloadBatchResult> DownloadBatchDetailedAsync(
-        IReadOnlyList<string> keys, int timeoutMs = 600000, CancellationToken cancellationToken = default)
+        IReadOnlyList<string> keys, string? quality = null, int timeoutMs = 600000, CancellationToken cancellationToken = default)
     {
-        var root = await RequestAsync(new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["cmd"] = "downloadBatch",
             ["keys"] = keys.ToArray(),
-        }, timeoutMs, cancellationToken);
+        };
+        if (!string.IsNullOrWhiteSpace(quality))
+        {
+            payload["quality"] = quality.Trim();
+        }
+        var root = await RequestAsync(payload, timeoutMs, cancellationToken);
         return new DownloadBatchResult
         {
             Downloaded = Int(root, "downloaded"),
@@ -2723,7 +2744,7 @@ public sealed class BackendClient : IDisposable
     public async Task<(int Downloaded, int LyricsSaved, int Skipped, int Failed, string Directory, string Error)> DownloadBatchAsync(
         IReadOnlyList<string> keys, int timeoutMs = 600000)
     {
-        var r = await DownloadBatchDetailedAsync(keys, timeoutMs);
+        var r = await DownloadBatchDetailedAsync(keys, null, timeoutMs);
         return (r.Downloaded, r.LyricsSaved, r.Skipped, r.Failed, r.Directory, r.Error);
     }
 
