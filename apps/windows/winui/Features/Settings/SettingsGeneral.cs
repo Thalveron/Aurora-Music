@@ -511,18 +511,18 @@ public sealed partial class MainWindow
 
         var qualityOptions = new[]
         {
-            ("original", LocalizationService.Get("Download quality original default")),
-            ("320", "320 kbps"),
-            ("192", "192 kbps"),
-            ("128", "128 kbps"),
+            ("highest", LocalizationService.Get("Download quality highest default")),
+            ("spatial", LocalizationService.Get("Download quality tier spatial")),
+            ("master", LocalizationService.Get("Download quality tier master")),
+            ("hires", LocalizationService.Get("Download quality tier hires")),
+            ("lossless", LocalizationService.Get("Download quality tier lossless")),
+            ("standard", LocalizationService.Get("Download quality tier standard")),
         };
-        var currentQuality = string.IsNullOrWhiteSpace(_playbackSettings?.DownloadQuality)
-            ? "original"
-            : _playbackSettings.DownloadQuality.Trim().ToLowerInvariant();
+        var currentQuality = PlaybackSettingsDto.NormalizeDownloadQuality(_playbackSettings?.DownloadQuality);
         var qualityCombo = ThemedDialogs.ThemeCombo(new ComboBox
         {
             Style = (Style)Application.Current.Resources["SettingsComboStyle"],
-            Width = 220,
+            Width = 240,
         });
         var selectedQualityIdx = 0;
         for (var i = 0; i < qualityOptions.Length; i++)

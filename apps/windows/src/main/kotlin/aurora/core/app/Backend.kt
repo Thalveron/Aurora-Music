@@ -1205,7 +1205,7 @@ internal class BackendContext(
         put("overlayLocked", s.overlayLocked)
         put("overlayX", s.overlayX)
         put("downloadDir", s.downloadDir)
-        put("downloadQuality", s.downloadQuality)
+        put("downloadQuality", normalizeDownloadQuality(s.downloadQuality))
         put("askDownloadQuality", s.askDownloadQuality)
         put("cacheDirectory", s.cacheDirectory)
         put("effectiveCacheDir", desk.audioCache.directory().absolutePath)

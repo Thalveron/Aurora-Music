@@ -1430,10 +1430,58 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                 }.toString())
             }, "aurora-server-playlist-tracks").apply { isDaemon = true; start() }
         }
+        "trackDownloadVersions" -> {
+            val req = number(command, "req") ?: 0
+            val key = text(command, "key").orEmpty()
+            val target = findTrack(key)
+            val versionsJson = if (target != null && target.source.isNotEmpty() && !target.isPluginTrack && !target.isRadioTrack && target.streamUrl.isEmpty()) {
+                val serverPool = (desk.remoteTracks() + desk.serverSupplementalTracks.values + desk.session.queue)
+                    .filter { it.source.isNotEmpty() && !it.isPluginTrack && !it.isRadioTrack && it.streamUrl.isEmpty() }
+                val versions = TrackVersions.findVersions(
+                    target = target,
+                    pool = serverPool,
+                    preference = "highest",
+                    formatProvider = { t -> desk.formatOf(t) },
+                    specsProvider = { t -> desk.audioSpecsOf(t) },
+                    bytesProvider = { t -> desk.fileBytesOf(t) },
+                    pathProvider = { t -> desk.filePathOf(t) },
+                )
+                val sigCounts = versions.groupingBy { v -> v.specSignature }.eachCount()
+                buildJsonArray {
+                    versions.forEach { v ->
+                        val disambigNeeded = (sigCounts[v.specSignature] ?: 0) > 1
+                        add(buildJsonObject {
+                            put("key", v.track.key)
+                            put("tier", v.tier.id)
+                            put("format", v.format)
+                            put("samplingRate", v.specs.samplingRate)
+                            put("bitDepth", v.specs.bitDepth)
+                            put("channelCount", v.specs.channelCount)
+                            put("bitRate", v.specs.bitRate)
+                            if (v.fileBytes > 0L) put("fileBytes", v.fileBytes)
+                            if (v.filePath.isNotEmpty()) put("filePath", v.filePath)
+                            if (v.disambiguator.isNotEmpty()) put("disambiguator", v.disambiguator)
+                            put("needsDisambiguator", disambigNeeded)
+                            put("source", v.track.source)
+                            put("current", v.track.key == target.key)
+                        })
+                    }
+                }
+            } else {
+                buildJsonArray {}
+            }
+            send(buildJsonObject {
+                put("type", "trackDownloadVersions")
+                put("req", req)
+                put("versions", versionsJson)
+            }.toString())
+        }
         "downloadBatch" -> {
             val req = number(command, "req") ?: 0
             val keys = stringList(command, "keys").orEmpty().distinct()
-            val requestedQuality = text(command, "quality").orEmpty().ifBlank { desk.session.downloadQuality }
+            val rawQuality = text(command, "quality").orEmpty().trim()
+            val exactVersionMode = rawQuality.equals("exact", ignoreCase = true)
+            val targetTier = if (exactVersionMode) "exact" else normalizeDownloadQuality(rawQuality.ifBlank { desk.session.downloadQuality })
             Thread({
                 fun formatLrcTime(ms: Long): String {
                     val safe = ms.coerceAtLeast(0L)
@@ -1557,24 +1605,45 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     }.toString())
                 }
 
+                val serverVersionPool: List<Track> = if (exactVersionMode) {
+                    emptyList()
+                } else {
+                    (desk.remoteTracks() + desk.serverSupplementalTracks.values + desk.session.queue)
+                        .filter { it.source.isNotEmpty() && !it.isPluginTrack && !it.isRadioTrack && it.streamUrl.isEmpty() }
+                }
+
                 for ((index, key) in keys.withIndex()) {
-                    val track = findTrack(key)
-                    if (track == null || track.streamUrl.isNotEmpty() || track.isPluginTrack || track.isRadioTrack) {
+                    val baseTrack = findTrack(key)
+                    if (baseTrack == null || baseTrack.streamUrl.isNotEmpty() || baseTrack.isPluginTrack || baseTrack.isRadioTrack) {
                         skipped++
                         continue
                     }
-                    if (track.source.isEmpty()) {
+                    if (baseTrack.source.isEmpty()) {
                         // Local track: already on disk; export sidecar .lrc next to it if missing
-                        val localFile = File(track.id)
+                        val localFile = File(baseTrack.id)
                         if (localFile.isFile) {
                             val stem = localFile.nameWithoutExtension
                             val existingLrc = File(localFile.parentFile, "$stem.lrc")
-                            if (!existingLrc.isFile && saveSidecarLrc(localFile.toPath(), track, null)) {
+                            if (!existingLrc.isFile && saveSidecarLrc(localFile.toPath(), baseTrack, null)) {
                                 lyricsSaved++
                             }
                         }
                         skipped++
                         continue
+                    }
+                    val track = if (exactVersionMode) {
+                        baseTrack
+                    } else {
+                        val candidates = TrackVersions.findVersions(
+                            target = baseTrack,
+                            pool = serverVersionPool,
+                            preference = "highest",
+                            formatProvider = { t -> desk.formatOf(t) },
+                            specsProvider = { t -> desk.audioSpecsOf(t) },
+                            bytesProvider = { t -> desk.fileBytesOf(t) },
+                            pathProvider = { t -> desk.filePathOf(t) },
+                        ).filter { desk.apiFor(it.track) != null }
+                        selectVersionForDownloadTier(candidates, targetTier)?.track ?: baseTrack
                     }
                     val api = desk.apiFor(track)
                     if (api == null) {
@@ -1586,12 +1655,11 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     val res = runCatching {
                         val savedPath: java.nio.file.Path = when (api) {
                             is Subsonic -> {
-                                val (maxBitRate, transcodeFmt) = resolveDownloadQuality(requestedQuality, supportsTranscode = true)
                                 api.download(
                                     ServerSong(track, starred = false, suffix = track.format),
                                     targetDir,
-                                    maxBitRate = maxBitRate,
-                                    transcodeFormat = transcodeFmt,
+                                    maxBitRate = 0,
+                                    transcodeFormat = "",
                                     onProgress = { dl, tot -> emitProgress(index, track, dl, tot) },
                                 )
                             }
@@ -2135,35 +2203,142 @@ internal fun computeLocalFolderSongCounts(
     return localTracks.size to counts
 }
 
-internal fun resolveDownloadQuality(requested: String, supportsTranscode: Boolean): Pair<Int, String> {
-    if (!supportsTranscode) return 0 to ""
-    return when (requested.trim().lowercase()) {
-        "320", "320k", "high" -> 320 to "mp3"
-        "192", "192k", "standard" -> 192 to "mp3"
-        "128", "128k", "low" -> 128 to "mp3"
-        else -> 0 to ""
+internal val VALID_DOWNLOAD_QUALITIES: Set<String> = setOf(
+    "highest", "spatial", "master", "hires", "lossless", "standard",
+)
+
+/**
+ * Normalizes any persisted or user-supplied download quality string (including legacy
+ * bitrate strings such as 320/192/128/original) to the canonical 6-tier download quality ID.
+ */
+internal fun normalizeDownloadQuality(raw: String?): String {
+    val q = raw.orEmpty().trim().lowercase()
+    return when {
+        q.isEmpty() || q == "highest" || q == "original" || q == "best" || q == "dsd" -> "highest"
+        q == "spatial" || q == "atmos" || q == "surround" || q == "dolby" || q == "eac3" || q == "臻品全景" || q == "臻品全景声" -> "spatial"
+        q == "master" || q == "mastertape" || q == "臻品母带" -> "master"
+        q == "hires" || q == "hi-res" || q == "hi_res" || q == "flac24bit" || q == "24bit" -> "hires"
+        q == "lossless" || q == "sq" || q == "flac" || q == "alac" || q == "wav" -> "lossless"
+        q == "standard" || q == "lossy" || q == "hq" || q == "320" || q == "320k" || q == "high" ||
+            q == "192" || q == "192k" || q == "128" || q == "128k" || q == "low" || q == "mp3" -> "standard"
+        else -> "highest"
+    }
+}
+
+/**
+ * Closest-tier fallback ladder for each canonical download quality target.
+ * Always tries exact match first, then falls back cleanly to the closest available real tier.
+ */
+internal fun downloadTierPriority(requestedTier: String): List<TrackVersions.Tier> = when (normalizeDownloadQuality(requestedTier)) {
+    "spatial" -> listOf(
+        TrackVersions.Tier.SPATIAL,
+        TrackVersions.Tier.MASTER,
+        TrackVersions.Tier.DSD,
+        TrackVersions.Tier.HIRES,
+        TrackVersions.Tier.LOSSLESS,
+        TrackVersions.Tier.HQ,
+        TrackVersions.Tier.STANDARD,
+    )
+    "master" -> listOf(
+        TrackVersions.Tier.MASTER,
+        TrackVersions.Tier.DSD,
+        TrackVersions.Tier.HIRES,
+        TrackVersions.Tier.SPATIAL,
+        TrackVersions.Tier.LOSSLESS,
+        TrackVersions.Tier.HQ,
+        TrackVersions.Tier.STANDARD,
+    )
+    "hires" -> listOf(
+        TrackVersions.Tier.HIRES,
+        TrackVersions.Tier.LOSSLESS,
+        TrackVersions.Tier.MASTER,
+        TrackVersions.Tier.SPATIAL,
+        TrackVersions.Tier.DSD,
+        TrackVersions.Tier.HQ,
+        TrackVersions.Tier.STANDARD,
+    )
+    "lossless" -> listOf(
+        TrackVersions.Tier.LOSSLESS,
+        TrackVersions.Tier.HIRES,
+        TrackVersions.Tier.HQ,
+        TrackVersions.Tier.STANDARD,
+        TrackVersions.Tier.SPATIAL,
+        TrackVersions.Tier.MASTER,
+        TrackVersions.Tier.DSD,
+    )
+    "standard" -> listOf(
+        TrackVersions.Tier.STANDARD,
+        TrackVersions.Tier.HQ,
+        TrackVersions.Tier.LOSSLESS,
+        TrackVersions.Tier.HIRES,
+        TrackVersions.Tier.SPATIAL,
+        TrackVersions.Tier.MASTER,
+        TrackVersions.Tier.DSD,
+    )
+    else -> listOf( // "highest"
+        TrackVersions.Tier.DSD,
+        TrackVersions.Tier.MASTER,
+        TrackVersions.Tier.SPATIAL,
+        TrackVersions.Tier.HIRES,
+        TrackVersions.Tier.LOSSLESS,
+        TrackVersions.Tier.HQ,
+        TrackVersions.Tier.STANDARD,
+    )
+}
+
+internal fun selectVersionForDownloadTier(
+    versions: List<TrackVersions.VersionEntry>,
+    requestedTier: String,
+): TrackVersions.VersionEntry? {
+    if (versions.isEmpty()) return null
+    val normalized = normalizeDownloadQuality(requestedTier)
+    val order = downloadTierPriority(normalized)
+    fun rankOf(tier: TrackVersions.Tier): Int {
+        val idx = order.indexOf(tier)
+        return if (idx >= 0) idx else order.size
+    }
+    return versions.minWithOrNull(
+        Comparator { a, b ->
+            val r = rankOf(a.tier).compareTo(rankOf(b.tier))
+            if (r != 0) return@Comparator r
+            val bd = b.specs.bitDepth.compareTo(a.specs.bitDepth)
+            if (bd != 0) return@Comparator bd
+            val sr = b.specs.samplingRate.compareTo(a.specs.samplingRate)
+            if (sr != 0) return@Comparator sr
+            val br = b.specs.bitRate.compareTo(a.specs.bitRate)
+            if (br != 0) return@Comparator br
+            b.fileBytes.compareTo(a.fileBytes)
+        },
+    )
+}
+
+internal fun classifyPluginQualityTier(token: String): TrackVersions.Tier {
+    val q = token.trim().lowercase()
+    return when {
+        q.contains("atmos") || q.contains("spatial") || q.contains("surround") || q.contains("dolby") || q.contains("全景") -> TrackVersions.Tier.SPATIAL
+        q.contains("master") || q.contains("母带") -> TrackVersions.Tier.MASTER
+        q.contains("dsd") -> TrackVersions.Tier.DSD
+        q.contains("24bit") || q.contains("hires") || q.contains("hi-res") || q.contains("hi_res") || q == "hr" -> TrackVersions.Tier.HIRES
+        q.contains("flac") || q.contains("lossless") || q == "sq" || q.contains("ape") || q.contains("wav") || q.contains("alac") -> TrackVersions.Tier.LOSSLESS
+        q.contains("320") || q == "hq" || q == "high" -> TrackVersions.Tier.HQ
+        else -> TrackVersions.Tier.STANDARD
     }
 }
 
 internal fun resolvePluginDownloadQuality(requested: String, available: List<String>): String {
     val clean = available.map { it.trim() }.filter { it.isNotEmpty() }
     if (clean.isEmpty()) return "standard"
-    val req = requested.trim().lowercase()
+    val req = requested.trim()
+    // Exact plugin quality token match first (used when user picked a specific real quality in single-track picker).
     clean.firstOrNull { it.equals(req, ignoreCase = true) }?.let { return it }
-    val rankOrder = listOf("flac24bit", "hires", "flac", "lossless", "320k", "320", "high", "192k", "192", "standard", "128k", "128", "low")
-    fun score(q: String): Int {
-        val lower = q.lowercase()
-        val idx = rankOrder.indexOfFirst { lower == it || lower.contains(it) }
-        return if (idx >= 0) idx else rankOrder.size
+    val normalizedTier = normalizeDownloadQuality(req)
+    val order = downloadTierPriority(normalizedTier)
+    fun rankOf(token: String): Int {
+        val tier = classifyPluginQualityTier(token)
+        val idx = order.indexOf(tier)
+        return if (idx >= 0) idx else order.size
     }
-    val sorted = clean.sortedBy { score(it) }
-    return when (req) {
-        "", "original", "lossless", "flac" -> sorted.first()
-        "320", "320k", "high" -> sorted.firstOrNull { score(it) >= score("320k") } ?: sorted.last()
-        "192", "192k", "standard" -> sorted.firstOrNull { score(it) >= score("192k") } ?: sorted.last()
-        "128", "128k", "low" -> sorted.last()
-        else -> sorted.first()
-    }
+    return clean.minByOrNull { rankOf(it) } ?: clean.first()
 }
 
 internal fun resolveConfiguredDownloadDir(raw: String): java.nio.file.Path? {

@@ -2715,6 +2715,18 @@ public sealed class BackendClient : IDisposable
         return Int(root, "removed");
     }
 
+    public async Task<IReadOnlyList<TrackVersionInfo>> GetTrackDownloadVersionsAsync(
+        string key, int timeoutMs = 10000, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return Array.Empty<TrackVersionInfo>();
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "trackDownloadVersions",
+            ["key"] = key,
+        }, timeoutMs, cancellationToken);
+        return TrackDto.ReadVersions(root);
+    }
+
     public async Task<DownloadBatchResult> DownloadBatchDetailedAsync(
         IReadOnlyList<string> keys, string? quality = null, int timeoutMs = 600000, CancellationToken cancellationToken = default)
     {

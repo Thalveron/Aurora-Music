@@ -40,7 +40,7 @@ public sealed class PlaybackSettingsDto
     public int OverlayX { get; init; }
     public int OverlayY { get; init; }
     public string DownloadDir { get; init; } = "";
-    public string DownloadQuality { get; init; } = "original";
+    public string DownloadQuality { get; init; } = "highest";
     public bool AskDownloadQuality { get; init; } = true;
     public string CacheDirectory { get; init; } = "";
     public string EffectiveCacheDir { get; init; } = "";
@@ -94,7 +94,7 @@ public sealed class PlaybackSettingsDto
         OverlayX = Int(root, "overlayX"),
         OverlayY = Int(root, "overlayY"),
         DownloadDir = Text(root, "downloadDir"),
-        DownloadQuality = string.IsNullOrWhiteSpace(Text(root, "downloadQuality")) ? "original" : Text(root, "downloadQuality"),
+        DownloadQuality = NormalizeDownloadQuality(Text(root, "downloadQuality")),
         AskDownloadQuality = BoolOrDefault(root, "askDownloadQuality", true),
         CacheDirectory = Text(root, "cacheDirectory"),
         EffectiveCacheDir = Text(root, "effectiveCacheDir"),
@@ -113,6 +113,18 @@ public sealed class PlaybackSettingsDto
         Shortcuts = ReadDictionary(root, "shortcuts"),
         DefaultShortcuts = ReadDictionary(root, "defaultShortcuts"),
     };
+
+    public static string NormalizeDownloadQuality(string? raw)
+    {
+        var q = (raw ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(q) || q is "highest" or "original" or "best" or "dsd") return "highest";
+        if (q is "spatial" or "atmos" or "surround" or "dolby" or "eac3" or "臻品全景" or "臻品全景声") return "spatial";
+        if (q is "master" or "mastertape" or "臻品母带") return "master";
+        if (q is "hires" or "hi-res" or "hi_res" or "flac24bit" or "24bit") return "hires";
+        if (q is "lossless" or "sq" or "flac" or "alac" or "wav") return "lossless";
+        if (q is "standard" or "lossy" or "hq" or "320" or "320k" or "high" or "192" or "192k" or "128" or "128k" or "low" or "mp3") return "standard";
+        return "highest";
+    }
 
     private static string Text(JsonElement e, string n) =>
         e.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() ?? "" : "";
@@ -206,6 +218,18 @@ public sealed class MpvSettingsDto
             EqPreset = string.IsNullOrWhiteSpace(Text(mpv, "eqPreset")) ? "FLAT" : Text(mpv, "eqPreset"),
             EqBands = bands,
         };
+    }
+
+    public static string NormalizeDownloadQuality(string? raw)
+    {
+        var q = (raw ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(q) || q is "highest" or "original" or "best" or "dsd") return "highest";
+        if (q is "spatial" or "atmos" or "surround" or "dolby" or "eac3" or "臻品全景" or "臻品全景声") return "spatial";
+        if (q is "master" or "mastertape" or "臻品母带") return "master";
+        if (q is "hires" or "hi-res" or "hi_res" or "flac24bit" or "24bit") return "hires";
+        if (q is "lossless" or "sq" or "flac" or "alac" or "wav") return "lossless";
+        if (q is "standard" or "lossy" or "hq" or "320" or "320k" or "high" or "192" or "192k" or "128" or "128k" or "low" or "mp3") return "standard";
+        return "highest";
     }
 
     private static string Text(JsonElement e, string n) =>

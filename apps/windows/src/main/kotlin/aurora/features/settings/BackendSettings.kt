@@ -1234,7 +1234,7 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                 overlayLocked = vbool("overlayLocked") ?: s.overlayLocked,
                 overlayX = vint("overlayX") ?: s.overlayX,
                 downloadDir = vtext("downloadDir") ?: s.downloadDir,
-                downloadQuality = vtext("downloadQuality")?.lowercase()?.takeIf { it in setOf("original", "320", "192", "128") } ?: s.downloadQuality,
+                downloadQuality = vtext("downloadQuality")?.let { normalizeDownloadQuality(it) } ?: s.downloadQuality,
                 askDownloadQuality = vbool("askDownloadQuality") ?: s.askDownloadQuality,
                 cacheDirectory = vtext("cacheDirectory") ?: s.cacheDirectory,
                 checkActiveSec = (vint("checkActiveSec") ?: s.checkActiveSec).coerceIn(1, 3600),

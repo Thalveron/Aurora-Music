@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
 using Aurora.WinUI;
@@ -112,24 +113,27 @@ public static class ThemedDialogs
         var resolvedRoot = xamlRoot ?? App.Main?.MainXamlRoot;
         if (resolvedRoot is not null) dialog.XamlRoot = resolvedRoot;
 
+        var (primaryBg, primaryHoverBg, primaryPressedBg, primaryFg) = ResolvePrimaryButtonBrushes(dark, destructive);
+
+        dialog.Resources["AccentButtonBackground"] = primaryBg;
+        dialog.Resources["AccentButtonBackgroundPointerOver"] = primaryHoverBg;
+        dialog.Resources["AccentButtonBackgroundPressed"] = primaryPressedBg;
+        dialog.Resources["AccentButtonForeground"] = primaryFg;
+        dialog.Resources["AccentButtonForegroundPointerOver"] = primaryFg;
+        dialog.Resources["AccentButtonForegroundPressed"] = primaryFg;
+        dialog.Resources["AccentButtonBorderBrush"] = primaryBg;
+        dialog.Resources["AccentButtonBorderBrushPointerOver"] = primaryHoverBg;
+        dialog.Resources["AccentButtonBorderBrushPressed"] = primaryPressedBg;
+
         var primaryStyle = new Style(typeof(Button));
+        primaryStyle.Setters.Add(new Setter(FrameworkElement.RequestedThemeProperty, ElementTheme.Dark));
         primaryStyle.Setters.Add(new Setter(Control.CornerRadiusProperty, new CornerRadius(8)));
         primaryStyle.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(16, 6, 16, 6)));
-        if (destructive)
-        {
-            primaryStyle.Setters.Add(new Setter(Control.BackgroundProperty,
-                new SolidColorBrush(Color.FromArgb(255, 206, 54, 58))));
-            primaryStyle.Setters.Add(new Setter(Control.ForegroundProperty,
-                new SolidColorBrush(Color.FromArgb(255, 255, 255, 255))));
-            primaryStyle.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
-        }
-        else if (Application.Current.Resources.TryGetValue("AccentBrush", out var accentObj) && accentObj is Brush accent)
-        {
-            primaryStyle.Setters.Add(new Setter(Control.BackgroundProperty, accent));
-            primaryStyle.Setters.Add(new Setter(Control.ForegroundProperty,
-                new SolidColorBrush(Color.FromArgb(255, 255, 255, 255))));
-            primaryStyle.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
-        }
+        primaryStyle.Setters.Add(new Setter(Control.FontWeightProperty, FontWeights.SemiBold));
+        primaryStyle.Setters.Add(new Setter(Control.BackgroundProperty, primaryBg));
+        primaryStyle.Setters.Add(new Setter(Control.ForegroundProperty, primaryFg));
+        primaryStyle.Setters.Add(new Setter(Control.BorderBrushProperty, primaryBg));
+        primaryStyle.Setters.Add(new Setter(Control.BorderThicknessProperty, new Thickness(0)));
         dialog.PrimaryButtonStyle = primaryStyle;
 
         var closeBg = dark
@@ -174,7 +178,126 @@ public static class ThemedDialogs
         }
         dialog.CloseButtonStyle = closeStyle;
         dialog.SecondaryButtonStyle = closeStyle;
+
+        // WinUI ContentDialog's PrimaryAsDefaultButton visual state can reapply AccentButtonStyle
+        // or inherit dialog-level ButtonBackground/ButtonForeground resources; enforce high-contrast
+        // brushes directly on the realized PrimaryButton element once opened.
+        TypedEventHandler<ContentDialog, ContentDialogOpenedEventArgs>? openedHandler = null;
+        openedHandler = (sender, _) =>
+        {
+            sender.Opened -= openedHandler;
+            var primaryBtn = FindVisualChildByName<Button>(sender, "PrimaryButton");
+            if (primaryBtn is null) return;
+            primaryBtn.Resources["ButtonBackground"] = primaryBg;
+            primaryBtn.Resources["ButtonBackgroundPointerOver"] = primaryHoverBg;
+            primaryBtn.Resources["ButtonBackgroundPressed"] = primaryPressedBg;
+            primaryBtn.Resources["ButtonForeground"] = primaryFg;
+            primaryBtn.Resources["ButtonForegroundPointerOver"] = primaryFg;
+            primaryBtn.Resources["ButtonForegroundPressed"] = primaryFg;
+            primaryBtn.Resources["ButtonBorderBrush"] = primaryBg;
+            primaryBtn.Resources["ButtonBorderBrushPointerOver"] = primaryHoverBg;
+            primaryBtn.Resources["ButtonBorderBrushPressed"] = primaryPressedBg;
+            primaryBtn.Resources["AccentButtonBackground"] = primaryBg;
+            primaryBtn.Resources["AccentButtonBackgroundPointerOver"] = primaryHoverBg;
+            primaryBtn.Resources["AccentButtonBackgroundPressed"] = primaryPressedBg;
+            primaryBtn.Resources["AccentButtonForeground"] = primaryFg;
+            primaryBtn.Resources["AccentButtonForegroundPointerOver"] = primaryFg;
+            primaryBtn.Resources["AccentButtonForegroundPressed"] = primaryFg;
+            primaryBtn.Resources["AccentButtonBorderBrush"] = primaryBg;
+            primaryBtn.Background = primaryBg;
+            primaryBtn.Foreground = primaryFg;
+            primaryBtn.BorderBrush = primaryBg;
+            primaryBtn.FontWeight = FontWeights.SemiBold;
+        };
+        dialog.Opened += openedHandler;
         return dialog;
+    }
+
+    private static (SolidColorBrush Bg, SolidColorBrush Hover, SolidColorBrush Pressed, SolidColorBrush Fg)
+        ResolvePrimaryButtonBrushes(bool dark, bool destructive)
+    {
+        var fg = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
+        if (destructive)
+        {
+            return (
+                new SolidColorBrush(Color.FromArgb(255, 206, 54, 58)),
+                new SolidColorBrush(Color.FromArgb(255, 224, 68, 72)),
+                new SolidColorBrush(Color.FromArgb(255, 178, 42, 46)),
+                fg);
+        }
+
+        Color baseColor = dark
+            ? Color.FromArgb(255, 43, 123, 240)
+            : Color.FromArgb(255, 29, 108, 224);
+
+        if (Application.Current.Resources.TryGetValue("AccentBrush", out var accentObj) &&
+            accentObj is SolidColorBrush accentBrush &&
+            accentBrush.Color.A >= 200)
+        {
+            var c = accentBrush.Color;
+            // Ensure WCAG contrast >= 4.5:1 against white text (relative luminance <= 0.18).
+            if (RelativeLuminance(c) <= 0.22)
+            {
+                baseColor = Color.FromArgb(255, c.R, c.G, c.B);
+            }
+            else
+            {
+                // Darken bright/pastel accent so white button label stays crisp in both Light & Dark themes.
+                baseColor = ScaleRgb(c, 0.62);
+                if (RelativeLuminance(baseColor) > 0.22)
+                {
+                    baseColor = dark
+                        ? Color.FromArgb(255, 43, 123, 240)
+                        : Color.FromArgb(255, 29, 108, 224);
+                }
+            }
+        }
+
+        var hoverColor = dark ? LightenRgb(baseColor, 0.12) : ScaleRgb(baseColor, 0.90);
+        var pressedColor = ScaleRgb(baseColor, 0.78);
+        return (
+            new SolidColorBrush(baseColor),
+            new SolidColorBrush(hoverColor),
+            new SolidColorBrush(pressedColor),
+            fg);
+    }
+
+    private static double RelativeLuminance(Color c)
+    {
+        static double Channel(byte v)
+        {
+            var s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * Channel(c.R) + 0.7152 * Channel(c.G) + 0.0722 * Channel(c.B);
+    }
+
+    private static Color ScaleRgb(Color c, double factor) => Color.FromArgb(
+        255,
+        (byte)Math.Clamp((int)Math.Round(c.R * factor), 0, 255),
+        (byte)Math.Clamp((int)Math.Round(c.G * factor), 0, 255),
+        (byte)Math.Clamp((int)Math.Round(c.B * factor), 0, 255));
+
+    private static Color LightenRgb(Color c, double amount) => Color.FromArgb(
+        255,
+        (byte)Math.Clamp((int)Math.Round(c.R + (255 - c.R) * amount), 0, 255),
+        (byte)Math.Clamp((int)Math.Round(c.G + (255 - c.G) * amount), 0, 255),
+        (byte)Math.Clamp((int)Math.Round(c.B + (255 - c.B) * amount), 0, 255));
+
+    private static T? FindVisualChildByName<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T fe && string.Equals(fe.Name, name, StringComparison.Ordinal))
+            {
+                return fe;
+            }
+            var nested = FindVisualChildByName<T>(child, name);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     public static SolidColorBrush SurfaceBrush(bool dark) => dark

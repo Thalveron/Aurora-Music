@@ -318,15 +318,15 @@ public sealed partial class MainWindow : Window
         if (_playbackSettings is not null)
         {
             return (
-                string.IsNullOrWhiteSpace(_playbackSettings.DownloadQuality) ? "original" : _playbackSettings.DownloadQuality,
+                PlaybackSettingsDto.NormalizeDownloadQuality(_playbackSettings.DownloadQuality),
                 _playbackSettings.AskDownloadQuality);
         }
-        if (_backend is null) return ("original", true);
+        if (_backend is null) return ("highest", true);
         try
         {
             var settings = await _settingsStore.LoadAsync(force: true, SettingsChangeKind.General);
             return (
-                string.IsNullOrWhiteSpace(settings?.DownloadQuality) ? "original" : settings.DownloadQuality,
+                PlaybackSettingsDto.NormalizeDownloadQuality(settings?.DownloadQuality),
                 settings?.AskDownloadQuality ?? true);
         }
         catch (OperationCanceledException)
@@ -336,14 +336,14 @@ public sealed partial class MainWindow : Window
         catch (Exception ex)
         {
             AppLogger.Warn("MainWindow.GetDownloadQualitySettingsAsync", ex.Message);
-            return ("original", true);
+            return ("highest", true);
         }
     }
 
     public async Task SaveDownloadQualitySettingsAsync(string quality, bool askBeforeDownload)
     {
         if (_backend is null) return;
-        var normalized = quality.Trim().ToLowerInvariant() is "320" or "192" or "128" ? quality.Trim().ToLowerInvariant() : "original";
+        var normalized = PlaybackSettingsDto.NormalizeDownloadQuality(quality);
         await _settingsStore.PatchAsync(
             new Dictionary<string, object?>
             {

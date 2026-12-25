@@ -1,12 +1,15 @@
 package aurora
 
+import aurora.features.library.AudioSpecs
 import aurora.features.library.SessionFile
 import aurora.features.library.Track
+import aurora.features.library.TrackVersions
 import aurora.features.library.computeLocalFolderSongCounts
 import aurora.features.library.downloadMedia
+import aurora.features.library.normalizeDownloadQuality
 import aurora.features.library.resolveConfiguredDownloadDir
-import aurora.features.library.resolveDownloadQuality
 import aurora.features.library.resolvePluginDownloadQuality
+import aurora.features.library.selectVersionForDownloadTier
 import aurora.features.plugins.PluginManager
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
@@ -118,21 +121,67 @@ class DownloadSafetyTest {
     }
 
     @Test
-    fun downloadQualityFallbackMapsTranscodeAndPluginTiers() {
-        assertEquals(0 to "", resolveDownloadQuality("original", supportsTranscode = true))
-        assertEquals(320 to "mp3", resolveDownloadQuality("320", supportsTranscode = true))
-        assertEquals(192 to "mp3", resolveDownloadQuality("192", supportsTranscode = true))
-        assertEquals(128 to "mp3", resolveDownloadQuality("128", supportsTranscode = true))
-        // Non-transcoding servers cleanly fall back to original without faking quality
-        assertEquals(0 to "", resolveDownloadQuality("320", supportsTranscode = false))
-        assertEquals(0 to "", resolveDownloadQuality("unknown", supportsTranscode = true))
+    fun downloadQualityNormalizationAndLegacyConfigMigration() {
+        // Canonical 6 tiers pass through unchanged
+        assertEquals("highest", normalizeDownloadQuality("highest"))
+        assertEquals("spatial", normalizeDownloadQuality("spatial"))
+        assertEquals("master", normalizeDownloadQuality("master"))
+        assertEquals("hires", normalizeDownloadQuality("hires"))
+        assertEquals("lossless", normalizeDownloadQuality("lossless"))
+        assertEquals("standard", normalizeDownloadQuality("standard"))
 
-        // Plugin quality fallback
-        assertEquals("flac", resolvePluginDownloadQuality("original", listOf("128k", "320k", "flac")))
-        assertEquals("320k", resolvePluginDownloadQuality("320", listOf("128k", "320k", "flac")))
-        assertEquals("128k", resolvePluginDownloadQuality("192", listOf("128k", "flac")))
-        assertEquals("128k", resolvePluginDownloadQuality("128", listOf("128k", "320k")))
-        assertEquals("standard", resolvePluginDownloadQuality("320", emptyList()))
+        // Legacy bitrate & original values migrate cleanly without errors
+        assertEquals("highest", normalizeDownloadQuality("original"))
+        assertEquals("standard", normalizeDownloadQuality("320"))
+        assertEquals("standard", normalizeDownloadQuality("192"))
+        assertEquals("standard", normalizeDownloadQuality("128"))
+        assertEquals("standard", normalizeDownloadQuality("lossy"))
+        assertEquals("highest", normalizeDownloadQuality(""))
+        assertEquals("highest", normalizeDownloadQuality("unknown-legacy"))
+    }
+
+    @Test
+    fun batchDownloadTierMatchingAndClosestFallback() {
+        fun entry(id: String, fmt: String, sr: Int, bd: Int, br: Int, ch: Int = 2, path: String = ""): TrackVersions.VersionEntry =
+            TrackVersions.buildEntry(
+                track = Track(id = id, title = "Song", artist = "Artist", source = "srv1", format = fmt),
+                format = fmt,
+                specs = AudioSpecs(samplingRate = sr, bitDepth = bd, bitRate = br, channelCount = ch),
+                fileBytes = 10_000_000L,
+                filePath = path,
+            )
+
+        val master = entry("m", "FLAC", 192_000, 24, 4800, path = "/Master/song.flac")
+        val spatial = entry("sp", "EAC3", 48_000, 16, 768, ch = 6, path = "/Spatial/song.eac3")
+        val hires = entry("hr", "FLAC", 96_000, 24, 2800, path = "/HiRes/song.flac")
+        val lossless = entry("sq", "FLAC", 44_100, 16, 950, path = "/FLAC/song.flac")
+        val standard = entry("st", "MP3", 44_100, 0, 192, path = "/MP3/song.mp3")
+
+        val all = listOf(standard, lossless, hires, spatial, master)
+        assertEquals("m", selectVersionForDownloadTier(all, "highest")?.track?.id)
+        assertEquals("sp", selectVersionForDownloadTier(all, "spatial")?.track?.id)
+        assertEquals("m", selectVersionForDownloadTier(all, "master")?.track?.id)
+        assertEquals("hr", selectVersionForDownloadTier(all, "hires")?.track?.id)
+        assertEquals("sq", selectVersionForDownloadTier(all, "lossless")?.track?.id)
+        assertEquals("st", selectVersionForDownloadTier(all, "standard")?.track?.id)
+
+        // Closest-tier fallback when exact tier is missing:
+        // Requested Master, song only has SQ Lossless & Standard -> automatically downloads SQ Lossless
+        assertEquals("sq", selectVersionForDownloadTier(listOf(standard, lossless), "master")?.track?.id)
+        // Requested Master, song has Hi-Res & SQ Lossless -> automatically downloads Hi-Res
+        assertEquals("hr", selectVersionForDownloadTier(listOf(lossless, hires), "master")?.track?.id)
+        // Requested Hi-Res, song only has SQ Lossless & Standard -> automatically downloads SQ Lossless
+        assertEquals("sq", selectVersionForDownloadTier(listOf(standard, lossless), "hires")?.track?.id)
+        // Requested Standard, song only has SQ Lossless -> falls back to SQ Lossless without failing
+        assertEquals("sq", selectVersionForDownloadTier(listOf(lossless), "standard")?.track?.id)
+
+        // Plugin quality exact token & closest tier fallback
+        assertEquals("flac24bit", resolvePluginDownloadQuality("flac24bit", listOf("128k", "320k", "flac", "flac24bit")))
+        assertEquals("flac24bit", resolvePluginDownloadQuality("highest", listOf("128k", "320k", "flac", "flac24bit")))
+        assertEquals("flac", resolvePluginDownloadQuality("lossless", listOf("128k", "320k", "flac", "flac24bit")))
+        assertEquals("flac", resolvePluginDownloadQuality("master", listOf("128k", "320k", "flac")))
+        assertEquals("128k", resolvePluginDownloadQuality("standard", listOf("128k", "320k", "flac")))
+        assertEquals("standard", resolvePluginDownloadQuality("master", emptyList()))
     }
 
     @Test
@@ -143,14 +192,24 @@ class DownloadSafetyTest {
             // Pre-v0.5.13 session JSON without downloadQuality / askDownloadQuality
             Files.writeString(sessionFile, """{"index":0,"volume":80,"downloadDir":"C:\\Music","unknownLegacyField":true}""")
             val loaded = SessionFile(sessionFile).read()
-            assertEquals("original", loaded.downloadQuality)
+            assertEquals("highest", loaded.downloadQuality)
             assertTrue(loaded.askDownloadQuality)
             assertEquals("C:\\Music", loaded.downloadDir)
 
-            // Unknown downloadQuality string normalizes safely to "original" without crashing
+            // Legacy v0.5.13 bitrate values ("320", "192", "128", "original") migrate cleanly without crashing
+            Files.writeString(sessionFile, """{"index":0,"downloadQuality":"320","askDownloadQuality":false}""")
+            val migrated320 = SessionFile(sessionFile).read()
+            assertEquals("standard", migrated320.downloadQuality)
+            assertFalse(migrated320.askDownloadQuality)
+
+            Files.writeString(sessionFile, """{"index":0,"downloadQuality":"original","askDownloadQuality":true}""")
+            val migratedOriginal = SessionFile(sessionFile).read()
+            assertEquals("highest", migratedOriginal.downloadQuality)
+
+            // Unknown downloadQuality string normalizes safely to "highest" without crashing
             Files.writeString(sessionFile, """{"index":0,"downloadQuality":"unsupported-tier","askDownloadQuality":false}""")
             val coerced = SessionFile(sessionFile).read()
-            assertEquals("original", coerced.downloadQuality)
+            assertEquals("highest", coerced.downloadQuality)
             assertFalse(coerced.askDownloadQuality)
         } finally {
             dir.toFile().deleteRecursively()
