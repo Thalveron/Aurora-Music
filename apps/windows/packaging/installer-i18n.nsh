@@ -23,7 +23,7 @@ LangString STR_ERR_UPDATE_BODY ${LANG_ENGLISH} "Installation could not write fil
 LangString STR_ERR_INSTALL_BODY ${LANG_ENGLISH} "Installation could not extract files to:$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\nPlease check:$\r$\n1. Aurora Music has completely exited;$\r$\n2. The folder is writable by your account;$\r$\n3. Enough disk space is available.$\r$\n$\r$\nRun Setup again or pick another folder. Your settings were not deleted.$\r$\n$\r$\nDiagnostic log: $logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_ENGLISH} "Also delete personal settings, server accounts, listening history, and offline cache?"
 LangString STR_UPDATING_TITLE ${LANG_ENGLISH} "Updating Aurora Music"
-LangString STR_UPDATING_BODY ${LANG_ENGLISH} "Updating Aurora Music — it will launch automatically when finished…"
+LangString STR_UPDATING_BODY ${LANG_ENGLISH} "It will restart automatically when finished. Please wait…"
 
 ; ---------- Simplified Chinese (2052) ----------
 LangString STR_CAPTION ${LANG_SIMPCHINESE} "Aurora Music · 安装"
@@ -47,7 +47,7 @@ LangString STR_ERR_UPDATE_BODY ${LANG_SIMPCHINESE} "安装未完成，文件无�
 LangString STR_ERR_INSTALL_BODY ${LANG_SIMPCHINESE} "安装未完成，文件无法解压到：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n请确认：$\r$\n1. Aurora Music 已完全退出；$\r$\n2. 该目录对当前账号可写；$\r$\n3. 磁盘空间充足。$\r$\n$\r$\n重新运行安装程序，或在“选择安装位置”页换一个目录再试。你的配置未被删除。$\r$\n$\r$\n诊断日志：$logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_SIMPCHINESE} "是否同时删除个人配置、服务器账号、听歌记录与离线缓存？"
 LangString STR_UPDATING_TITLE ${LANG_SIMPCHINESE} "正在更新 Aurora Music"
-LangString STR_UPDATING_BODY ${LANG_SIMPCHINESE} "正在更新 Aurora Music，完成后将自动启动…"
+LangString STR_UPDATING_BODY ${LANG_SIMPCHINESE} "完成后将自动重启，请稍候…"
 
 ; ---------- Traditional Chinese (1028) ----------
 LangString STR_CAPTION ${LANG_TRADCHINESE} "Aurora Music · 安裝"
@@ -71,7 +71,7 @@ LangString STR_ERR_UPDATE_BODY ${LANG_TRADCHINESE} "安裝未完成，檔案無�
 LangString STR_ERR_INSTALL_BODY ${LANG_TRADCHINESE} "安裝未完成，檔案無法解壓縮至：$\r$\n$\r$\n$INSTDIR$\r$\n$\r$\n請確認：$\r$\n1. Aurora Music 已完全結束；$\r$\n2. 此目錄對目前帳戶可寫入；$\r$\n3. 磁碟空間充足。$\r$\n$\r$\n請重新執行安裝程式，或更換其他資料夾再試。您的設定未被刪除。$\r$\n$\r$\n診斷日誌：$logfile"
 LangString STR_UNINST_REMOVE_DATA ${LANG_TRADCHINESE} "是否同時刪除個人設定、伺服器帳號、聽歌紀錄與離線快取？"
 LangString STR_UPDATING_TITLE ${LANG_TRADCHINESE} "正在更新 Aurora Music"
-LangString STR_UPDATING_BODY ${LANG_TRADCHINESE} "正在更新 Aurora Music，完成後將自動啟動…"
+LangString STR_UPDATING_BODY ${LANG_TRADCHINESE} "完成後將自動重啟，請稍候…"
 
 ; ---------- German (1031) ----------
 LangString STR_CAPTION ${LANG_GERMAN} "Aurora Music · Installation"

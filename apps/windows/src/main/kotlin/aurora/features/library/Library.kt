@@ -474,7 +474,10 @@ class SessionFile(private val path: Path) {
         }
         // Migrate pre-split lyrics settings and strip retired platform placeholder IDs smoothly.
         val validPageNames = Page.entries.map { it.name }.toSet()
+        val normalizedDownloadQuality = decoded.downloadQuality.trim().lowercase()
+            .takeIf { it in setOf("original", "320", "192", "128") } ?: "original"
         val lyricMigrated = decoded.copy(
+            downloadQuality = normalizedDownloadQuality,
             playerLyricFontSize = decoded.playerLyricFontSize.takeIf { it in 12..36 } ?: 18,
             playerLyricSpacing = decoded.playerLyricSpacing.takeIf { it in 4..32 } ?: 12,
             playerLyricSung = if (decoded.playerLyricSung == -1) decoded.sung else decoded.playerLyricSung,

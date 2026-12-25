@@ -329,6 +329,10 @@ public sealed partial class MainWindow : Window
                 string.IsNullOrWhiteSpace(settings?.DownloadQuality) ? "original" : settings.DownloadQuality,
                 settings?.AskDownloadQuality ?? true);
         }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
         catch (Exception ex)
         {
             AppLogger.Warn("MainWindow.GetDownloadQualitySettingsAsync", ex.Message);

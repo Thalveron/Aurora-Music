@@ -1,5 +1,6 @@
 package aurora
 
+import aurora.features.library.SessionFile
 import aurora.features.library.Track
 import aurora.features.library.computeLocalFolderSongCounts
 import aurora.features.library.downloadMedia
@@ -132,5 +133,27 @@ class DownloadSafetyTest {
         assertEquals("128k", resolvePluginDownloadQuality("192", listOf("128k", "flac")))
         assertEquals("128k", resolvePluginDownloadQuality("128", listOf("128k", "320k")))
         assertEquals("standard", resolvePluginDownloadQuality("320", emptyList()))
+    }
+
+    @Test
+    fun legacySessionWithoutDownloadQualityLoadsWithSafeDefaults() {
+        val dir = Files.createTempDirectory("aurora-legacy-session-test")
+        try {
+            val sessionFile = dir.resolve("session.json")
+            // Pre-v0.5.13 session JSON without downloadQuality / askDownloadQuality
+            Files.writeString(sessionFile, """{"index":0,"volume":80,"downloadDir":"C:\\Music","unknownLegacyField":true}""")
+            val loaded = SessionFile(sessionFile).read()
+            assertEquals("original", loaded.downloadQuality)
+            assertTrue(loaded.askDownloadQuality)
+            assertEquals("C:\\Music", loaded.downloadDir)
+
+            // Unknown downloadQuality string normalizes safely to "original" without crashing
+            Files.writeString(sessionFile, """{"index":0,"downloadQuality":"unsupported-tier","askDownloadQuality":false}""")
+            val coerced = SessionFile(sessionFile).read()
+            assertEquals("original", coerced.downloadQuality)
+            assertFalse(coerced.askDownloadQuality)
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
     }
 }

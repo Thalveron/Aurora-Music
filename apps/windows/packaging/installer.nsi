@@ -76,9 +76,10 @@ ShowUninstDetails nevershow
 
 !include "${__FILEDIR__}\installer-i18n.nsh"
 
-; Place startup UI plugins at the front of the datablock for immediate cold launch.
+; Place startup UI plugins and update banner helper at the front of the datablock for immediate cold launch.
 ReserveFile /plugin System.dll
-ReserveFile /plugin Banner.dll
+ReserveFile "${BANNEREXE}"
+ReserveFile "${ICONFILE}"
 !insertmacro MUI_RESERVEFILE_LANGDLL
 
 VIAddVersionKey /LANG=${LANG_ENGLISH} "ProductVersion" "${VERSION}"
@@ -93,8 +94,7 @@ Var sysLangId
 Var auroraLocale
 Var updateMutex
 Var bannerVisible
-Var bannerTitleFont
-Var bannerBodyFont
+Var bannerCloseEvent
 
 Var logfile
 Var logtext
@@ -553,177 +553,45 @@ Function ReleaseUpdateMutex
   Pop $0
 FunctionEnd
 
-; Shows a concise, DPI-aware, non-blocking status banner during silent online updates so users
-; know the update is in progress and will relaunch automatically without text clipping.
+; Shows a dedicated, Per-Monitor V2 DPI-aware WinForms progress card during silent online updates
+; using an auto-sizing centered TableLayoutPanel so icon, title, body, and marquee bar never clip.
 Function ShowUpdateBanner
   ${If} $online == 1
   ${AndIf} $bannerVisible != 1
     Push $0
     Push $1
-    Push $2
-    Push $3
-    Push $4
-    Push $5
-    Push $6
-    Push $7
-    Push $8
-    Push $9
-    Push $R0
-    Push $R1
-    Push $R2
-    Push $R3
-    Push $R4
 
-    Banner::show /set 76 "$(STR_UPDATING_TITLE)" /set 1030 "$(STR_UPDATING_BODY)" ""
-    StrCpy $bannerVisible 1
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\AuroraUpdateBanner.exe" "${BANNEREXE}"
+    File "/oname=$PLUGINSDIR\aurora.ico" "${ICONFILE}"
 
-    Banner::getWindow
-    Pop $R0
-    ${If} $R0 != 0
-      ; Query real per-window DPI (Win10 1607+), fallback to 96 DPI.
-      System::Call 'user32::GetDpiForWindow(p $R0) i.r1'
-      ${If} $1 <= 0
-        StrCpy $1 96
-      ${EndIf}
-
-      ; Compute DPI-scaled outer window size: 460x142 @ 96 DPI.
-      IntOp $2 460 * $1
-      IntOp $2 $2 / 96
-      IntOp $3 142 * $1
-      IntOp $3 $3 / 96
-
-      ; Center on primary screen.
-      System::Call 'user32::GetSystemMetrics(i 0) i.r4'
-      System::Call 'user32::GetSystemMetrics(i 1) i.r5'
-      IntOp $4 $4 - $2
-      IntOp $4 $4 / 2
-      IntOp $5 $5 - $3
-      IntOp $5 $5 / 2
-
-      ; Resize & center banner window (SWP_NOZORDER=0x0004 | SWP_NOACTIVATE=0x0010).
-      System::Call 'user32::SetWindowPos(p $R0, p 0, i $4, i $5, i $2, i $3, i 0x0014)'
-
-      ; Apply Windows 11 rounded corners when supported (DWMWA_WINDOW_CORNER_PREFERENCE=33, DWMWCP_ROUND=2).
-      System::Call 'dwmapi::DwmSetWindowAttribute(p $R0, i 33, *i 2, i 4)'
-
-      ; Compute DPI-scaled client padding & layout coordinates.
-      IntOp $6 24 * $1
-      IntOp $6 $6 / 96 ; padX = 24
-      IntOp $7 22 * $1
-      IntOp $7 $7 / 96 ; titleY = 22
-
-      ; Check whether the built-in icon control (ID 103) exists; align it cleanly on the left.
-      StrCpy $8 $6 ; textX = padX
-      System::Call 'user32::GetDlgItem(p $R0, i 103) p.R1'
-      ${If} $R1 != 0
-        IntOp $9 36 * $1
-        IntOp $9 $9 / 96 ; iconSize = 36
-        IntOp $R2 26 * $1
-        IntOp $R2 $R2 / 96 ; iconY = 26
-        System::Call 'user32::MoveWindow(p $R1, i $6, i $R2, i $9, i $9, i 1)'
-        IntOp $8 74 * $1
-        IntOp $8 $8 / 96 ; textX = 74 when icon is present
-      ${EndIf}
-
-      ; textW = winW - textX - padX
-      IntOp $9 $2 - $8
-      IntOp $9 $9 - $6
-
-      ; Create crisp DPI-scaled Segoe UI fonts (title 15px SemiBold, body 13px Regular).
-      IntOp $R2 0 - 15
-      IntOp $R2 $R2 * $1
-      IntOp $R2 $R2 / 96
-      System::Call 'gdi32::CreateFontW(i $R2, i 0, i 0, i 0, i 600, i 0, i 0, i 0, i 1, i 0, i 0, i 5, i 0, w "Segoe UI") p.s'
-      Pop $bannerTitleFont
-
-      IntOp $R2 0 - 13
-      IntOp $R2 $R2 * $1
-      IntOp $R2 $R2 / 96
-      System::Call 'gdi32::CreateFontW(i $R2, i 0, i 0, i 0, i 400, i 0, i 0, i 0, i 1, i 0, i 0, i 5, i 0, w "Segoe UI") p.s'
-      Pop $bannerBodyFont
-
-      ; Style & position Title control (ID 76): left-aligned, word-wrap enabled, no prefix.
-      System::Call 'user32::GetDlgItem(p $R0, i 76) p.R1'
-      ${If} $R1 != 0
-        System::Call 'user32::GetWindowLongW(p $R1, i -16) i.R3'
-        IntOp $R3 $R3 & 0xFFFFFFE0 ; clear SS_CENTER / SS_LEFTNOWORDWRAP low type bits -> SS_LEFT (0x0)
-        IntOp $R3 $R3 | 0x00000080 ; SS_NOPREFIX
-        System::Call 'user32::SetWindowLongW(p $R1, i -16, i $R3)'
-        ${If} $bannerTitleFont != 0
-          SendMessage $R1 0x0030 $bannerTitleFont 1 ; WM_SETFONT
-        ${EndIf}
-        IntOp $R4 26 * $1
-        IntOp $R4 $R4 / 96 ; titleH = 26
-        System::Call 'user32::MoveWindow(p $R1, i $8, i $7, i $9, i $R4, i 1)'
-      ${EndIf}
-
-      ; Style & position Body control (ID 1030): left-aligned with automatic multi-line word-wrap.
-      System::Call 'user32::GetDlgItem(p $R0, i 1030) p.R1'
-      ${If} $R1 != 0
-        System::Call 'user32::GetWindowLongW(p $R1, i -16) i.R3'
-        IntOp $R3 $R3 & 0xFFFFFFE0 ; SS_LEFT (0x0) enables automatic word-wrap
-        IntOp $R3 $R3 | 0x00000080 ; SS_NOPREFIX
-        System::Call 'user32::SetWindowLongW(p $R1, i -16, i $R3)'
-        ${If} $bannerBodyFont != 0
-          SendMessage $R1 0x0030 $bannerBodyFont 1 ; WM_SETFONT
-        ${EndIf}
-        IntOp $R2 52 * $1
-        IntOp $R2 $R2 / 96 ; bodyY = 52
-        IntOp $R4 46 * $1
-        IntOp $R4 $R4 / 96 ; bodyH = 46 (fits 2 full lines comfortably at any DPI)
-        System::Call 'user32::MoveWindow(p $R1, i $8, i $R2, i $9, i $R4, i 1)'
-      ${EndIf}
-
-      ; Add a slim indeterminate marquee progress bar at the bottom of the banner.
-      IntOp $R2 110 * $1
-      IntOp $R2 $R2 / 96 ; barY = 110
-      IntOp $R3 $2 - $6
-      IntOp $R3 $R3 - $6 ; barW = winW - 2*padX
-      IntOp $R4 6 * $1
-      IntOp $R4 $R4 / 96 ; barH = 6
-      ; WS_CHILD(0x40000000) | WS_VISIBLE(0x10000000) | PBS_MARQUEE(0x00000008) = 0x50000008
-      System::Call 'user32::CreateWindowExW(i 0, w "msctls_progress32", w "", i 0x50000008, i $6, i $R2, i $R3, i $R4, p $R0, p 0, p 0, p 0) p.R1'
-      ${If} $R1 != 0
-        SendMessage $R1 0x040A 1 35 ; PBM_SETMARQUEE
-      ${EndIf}
-
-      System::Call 'user32::InvalidateRect(p $R0, p 0, i 1)'
-      System::Call 'user32::UpdateWindow(p $R0)'
+    ; Create a named manual-reset Win32 event so HideUpdateBanner closes the banner cleanly.
+    System::Call 'kernel32::CreateEventW(p 0, i 1, i 0, w "Local\AuroraMusicUpdateBannerClose") p.r1'
+    StrCpy $bannerCloseEvent $1
+    ${If} $bannerCloseEvent != 0
+      System::Call 'kernel32::ResetEvent(p $bannerCloseEvent)'
     ${EndIf}
 
-    Pop $R4
-    Pop $R3
-    Pop $R2
-    Pop $R1
-    Pop $R0
-    Pop $9
-    Pop $8
-    Pop $7
-    Pop $6
-    Pop $5
-    Pop $4
-    Pop $3
-    Pop $2
+    System::Call 'kernel32::GetCurrentProcessId() i.r0'
+    Exec '"$PLUGINSDIR\AuroraUpdateBanner.exe" --title "$(STR_UPDATING_TITLE)" --body "$(STR_UPDATING_BODY)" --icon "$PLUGINSDIR\aurora.ico" --event "Local\AuroraMusicUpdateBannerClose" --parent-pid $0'
+    StrCpy $bannerVisible 1
+
     Pop $1
     Pop $0
   ${EndIf}
 FunctionEnd
 
 Function HideUpdateBanner
-  ${If} $bannerVisible == 1
-    Banner::destroy
-    StrCpy $bannerVisible 0
+  Push $0
+  ${If} $bannerCloseEvent != 0
+  ${AndIf} $bannerCloseEvent != ""
+    StrCpy $0 $bannerCloseEvent
+    System::Call 'kernel32::SetEvent(p r0)'
+    System::Call 'kernel32::CloseHandle(p r0)'
+    StrCpy $bannerCloseEvent 0
   ${EndIf}
-  ${If} $bannerTitleFont != 0
-  ${AndIf} $bannerTitleFont != ""
-    System::Call 'gdi32::DeleteObject(p $bannerTitleFont)'
-    StrCpy $bannerTitleFont 0
-  ${EndIf}
-  ${If} $bannerBodyFont != 0
-  ${AndIf} $bannerBodyFont != ""
-    System::Call 'gdi32::DeleteObject(p $bannerBodyFont)'
-    StrCpy $bannerBodyFont 0
-  ${EndIf}
+  StrCpy $bannerVisible 0
+  Pop $0
 FunctionEnd
 
 Function .onInit
@@ -731,8 +599,7 @@ Function .onInit
   ; so the setup wizard appears immediately (<1s) after double-clicking the installer.
   StrCpy $updateMutex 0
   StrCpy $bannerVisible 0
-  StrCpy $bannerTitleFont 0
-  StrCpy $bannerBodyFont 0
+  StrCpy $bannerCloseEvent 0
   StrCpy $logfile "$TEMP\AuroraMusic-install.log"
   Call DetectSystemLanguage
   ${IfNot} ${RunningX64}

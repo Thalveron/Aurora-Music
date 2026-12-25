@@ -125,7 +125,16 @@ public sealed partial class MainWindow
             return dq.TryEnqueue(priority, () =>
             {
                 if (IsCleaningUp) return;
-                action();
+                try
+                {
+                    action();
+                }
+                catch (Exception ex)
+                {
+                    AppLogger.Fatal("MainWindow.Dispatch", "Unhandled exception in DispatcherQueue callback", ex);
+                    AppLogger.Flush();
+                    throw;
+                }
             });
         }
         catch (Exception ex)

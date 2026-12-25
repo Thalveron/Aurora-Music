@@ -706,6 +706,7 @@ public sealed partial class SongRow : UserControl
             AppLogger.Diag("SongRow.ResetForRecycle", $"Reset pulse failed: {ex.Message}");
         }
         SetDropIndicator(false, false);
+        SetUnavailableState(null);
         _updatingCheck = true;
         TableSelectCheck.IsChecked = false;
         _updatingCheck = false;

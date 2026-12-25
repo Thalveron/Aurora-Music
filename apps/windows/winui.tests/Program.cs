@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using AuroraWinUI.Core;
 using AuroraWinUI.Features.Library;
 
@@ -22,6 +24,7 @@ internal static class Program
         Run("Plain-text report includes group stats, quality badge, path, and server ID", TestPlainTextReport);
         Run("Quality filter counts sum to full collection total and omit DSD when absent", TestQualityFilterCountsFullCollection);
         Run("Quality filter includes DSD when present and matches each tier accurately", TestQualityFilterWithDsdAndMatching);
+        Run("Every Application.Current.Resources lookup in WinUI C# references a defined resource key", TestAllWinUiResourceKeysExist);
 
         Console.WriteLine($"DuplicateSongDetectorTests: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -267,5 +270,64 @@ internal static class Program
         Assert(TrackFormatters.MatchesQualityFilter(dsdTrack, "dsd"), "DSD filter must match DSD track");
         Assert(!TrackFormatters.MatchesQualityFilter(flacTrack, "dsd"), "DSD filter must exclude FLAC track");
         Assert(TrackFormatters.MatchesQualityFilter(flacTrack, "lossless"), "Lossless filter must match 16/44.1 FLAC");
+    }
+
+    private static void TestAllWinUiResourceKeysExist()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        DirectoryInfo? winuiDir = null;
+        while (dir is not null)
+        {
+            var candidate = Path.Combine(dir.FullName, "winui");
+            if (Directory.Exists(candidate) && File.Exists(Path.Combine(candidate, "Aurora.WinUI.csproj")))
+            {
+                winuiDir = new DirectoryInfo(candidate);
+                break;
+            }
+            dir = dir.Parent;
+        }
+        Assert(winuiDir is not null, "Could not locate apps/windows/winui directory from test base path");
+
+        var definedKeys = new HashSet<string>(StringComparer.Ordinal);
+        var xamlKeyRegex = new Regex(@"x:Key=""([^""]+)""", RegexOptions.Compiled);
+        var csAssignRegex = new Regex(@"Resources\[""([^""]+)""\]\s*=", RegexOptions.Compiled);
+        var csLookupRegex = new Regex(@"Application\.Current\.Resources\[""([^""]+)""\]", RegexOptions.Compiled);
+
+        foreach (var file in winuiDir!.EnumerateFiles("*.xaml", SearchOption.AllDirectories))
+        {
+            if (file.FullName.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase) ||
+                file.FullName.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase) ||
+                file.FullName.Contains("\\publish\\", StringComparison.OrdinalIgnoreCase)) continue;
+            var content = File.ReadAllText(file.FullName);
+            foreach (Match m in xamlKeyRegex.Matches(content)) definedKeys.Add(m.Groups[1].Value);
+        }
+
+        var missing = new List<string>();
+        foreach (var file in winuiDir.EnumerateFiles("*.cs", SearchOption.AllDirectories))
+        {
+            if (file.FullName.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase) ||
+                file.FullName.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase) ||
+                file.FullName.Contains("\\publish\\", StringComparison.OrdinalIgnoreCase)) continue;
+            var content = File.ReadAllText(file.FullName);
+            foreach (Match m in csAssignRegex.Matches(content)) definedKeys.Add(m.Groups[1].Value);
+        }
+
+        foreach (var file in winuiDir.EnumerateFiles("*.cs", SearchOption.AllDirectories))
+        {
+            if (file.FullName.Contains("\\obj\\", StringComparison.OrdinalIgnoreCase) ||
+                file.FullName.Contains("\\bin\\", StringComparison.OrdinalIgnoreCase) ||
+                file.FullName.Contains("\\publish\\", StringComparison.OrdinalIgnoreCase)) continue;
+            var content = File.ReadAllText(file.FullName);
+            foreach (Match m in csLookupRegex.Matches(content))
+            {
+                var key = m.Groups[1].Value;
+                if (!definedKeys.Contains(key))
+                {
+                    missing.Add($"{key} ({Path.GetRelativePath(winuiDir.FullName, file.FullName)})");
+                }
+            }
+        }
+
+        Assert(missing.Count == 0, "Missing Application.Current.Resources keys: " + string.Join(", ", missing));
     }
 }

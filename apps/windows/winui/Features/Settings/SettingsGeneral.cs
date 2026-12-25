@@ -471,6 +471,10 @@ public sealed partial class MainWindow
                     await RefreshLocalCollectionViewsAsync();
                     BuildGeneralLibraryRows();
                 }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
                 catch (Exception ex)
                 {
                     AppLogger.Warn("SettingsGeneral.RescanFolders", $"Rescan failed, falling back to scanFolders: {ex.Message}");
@@ -497,6 +501,10 @@ public sealed partial class MainWindow
     private void BuildGeneralStorageRows()
     {
         _generalStorageRows.Children.Clear();
+        var wasBuildingGeneral = _buildingGeneral;
+        _buildingGeneral = true;
+        try
+        {
         _generalStorageRows.Children.Add(FolderPathRow(
             T("服务器音乐下载目录", "Server download folder"),
             _playbackSettings?.DownloadDir ?? "", "downloadDir", "\uE896"));
@@ -528,7 +536,7 @@ public sealed partial class MainWindow
         qualityCombo.SelectedIndex = selectedQualityIdx;
         qualityCombo.SelectionChanged += async (_, _) =>
         {
-            if (_buildingExtraSettings || _backend is null) return;
+            if (_buildingGeneral || _buildingExtraSettings || _backend is null) return;
             if (qualityCombo.SelectedItem is ComboBoxItem item && item.Tag is string tag)
             {
                 await ThemedDialogs.RunSafeAsync(
@@ -546,12 +554,14 @@ public sealed partial class MainWindow
 
         var askToggle = new ToggleSwitch
         {
-            Style = (Style)Application.Current.Resources["SettingsToggleStyle"],
             IsOn = _playbackSettings?.AskDownloadQuality ?? true,
+            OnContent = "",
+            OffContent = "",
+            MinWidth = 0,
         };
         askToggle.Toggled += async (_, _) =>
         {
-            if (_buildingExtraSettings || _backend is null) return;
+            if (_buildingGeneral || _buildingExtraSettings || _backend is null) return;
             await ThemedDialogs.RunSafeAsync(
                 () => _settingsStore.PatchAsync("askDownloadQuality", askToggle.IsOn, SettingsChangeKind.General),
                 "SettingsGeneral.AskDownloadQuality");
@@ -612,6 +622,11 @@ public sealed partial class MainWindow
             RowContent = clear,
         };
         AddSettingsRow(_generalStorageRows, cacheSizeRow);
+        }
+        finally
+        {
+            _buildingGeneral = wasBuildingGeneral;
+        }
     }
 
     private void BuildGeneralBackgroundRows()

@@ -1272,6 +1272,7 @@ public sealed partial class CollectionView : UserControl, ITrackRatingConsumer
                 return;
             }
             try { await PlayTrackAsync(currentTrack.Key, slot.Index); }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex) { AppLogger.Warn("CollectionView.Play", ex.Message); }
         };
         row.SelectionToggled += (_, selected) =>

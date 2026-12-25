@@ -350,6 +350,7 @@ public static class DownloadManager
             {
                 await App.Main.SaveDownloadQualitySettingsAsync(NormalizeSettingQuality(chosen), askBeforeDownload: false);
             }
+            catch (OperationCanceledException) { throw; }
             catch (Exception ex)
             {
                 AppLogger.Warn("DownloadManager.SaveDefaultQuality", ex.Message);

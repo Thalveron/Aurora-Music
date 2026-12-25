@@ -3,9 +3,9 @@
   "platform": "windows",
   "enabled": true,
   "status": "active",
-  "version": "0.5.13",
-  "releaseDate": "2026-12-25T09:32:47Z",
-  "releaseNotes": "Fixed Windows auto-update banner clipping & high-DPI scaling (460x142 DPI-scaled layout with Segoe UI typography, automatic multi-line word wrap, Windows 11 rounded corners, and marquee progress bar); added dimmed unavailable track badges (File missing / Offline) and one-click Remove unavailable tracks cleanup in local playlists without ever auto-deleting songs; added real-time local folder & total song counts in Settings -> Local Music; added default download quality setting, ask-before-download toggle, and real single/batch download quality picker with automatic fallback.",
+  "version": "0.5.14",
+  "releaseDate": "2026-12-25T10:00:20Z",
+  "releaseNotes": "Fixed immediate startup crash after updating to v0.5.13 caused by a missing SettingsToggleStyle resource key in Settings -> General -> Storage; rebuilt the silent auto-update progress window as a dedicated Per-Monitor V2 DPI-aware WinForms card using an auto-sizing centered TableLayoutPanel (crisp app icon, horizontally centered title & wrapped body, smooth Aurora marquee progress bar, adaptive Light/Dark mode, verified across 100%-200% DPI); added legacy session normalization and SongRow recycle state cleanup.",
   "forceUpdate": false,
   "minSupportedVersion": "",
   "checkEndpoints": {
@@ -24,14 +24,14 @@
     "x64": {
       "enabled": true,
       "installerType": "nsis-setup-exe",
-      "fileName": "Aurora-Music-0.5.13-windows-x64-setup.exe",
-      "downloadUrl": "https://github.com/Thalveron/Aurora-Music/releases/download/v0.5.13/Aurora-Music-0.5.13-windows-x64-setup.exe",
+      "fileName": "Aurora-Music-0.5.14-windows-x64-setup.exe",
+      "downloadUrl": "https://github.com/Thalveron/Aurora-Music/releases/download/v0.5.14/Aurora-Music-0.5.14-windows-x64-setup.exe",
       "fallbackUrls": [],
       "acceleratedUrls": [
-        "https://gh-proxy.com/https://github.com/Thalveron/Aurora-Music/releases/download/v0.5.13/Aurora-Music-0.5.13-windows-x64-setup.exe"
+        "https://gh-proxy.com/https://github.com/Thalveron/Aurora-Music/releases/download/v0.5.14/Aurora-Music-0.5.14-windows-x64-setup.exe"
       ],
-      "sizeBytes": 165674266,
-      "sha256": "1bd6ac3662dd5e9dad566ae195c144e33c7ab207de014c8929e678c7607f5559",
+      "sizeBytes": 165736270,
+      "sha256": "50abfd79bbec8f6e284d974b8e58607605b8c2846aa9fde34024e0c5c3df3fe2",
       "signature": ""
     },
     "arm64": {

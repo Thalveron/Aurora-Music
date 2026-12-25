@@ -254,6 +254,30 @@ def publish_winui():
     return target
 
 
+def build_update_banner(work, icon):
+    """Compile the Per-Monitor V2 DPI-aware WinForms update banner helper (~18 KiB)."""
+    if not Path(CSC).is_file():
+        raise FileNotFoundError(f"C# compiler not found at {CSC}; .NET Framework 4.x csc.exe is required")
+    banner_exe = work / "AuroraUpdateBanner.exe"
+    subprocess.run([
+        CSC,
+        "/nologo",
+        "/target:winexe",
+        "/optimize+",
+        "/utf8output",
+        f"/out:{banner_exe}",
+        f"/win32icon:{icon}",
+        f"/win32manifest:{ROOT / 'packaging' / 'UpdateBanner.manifest'}",
+        "/reference:System.dll",
+        "/reference:System.Drawing.dll",
+        "/reference:System.Windows.Forms.dll",
+        str(ROOT / "packaging" / "UpdateBanner.cs"),
+    ], check=True)
+    pin_pe_timestamp(banner_exe)
+    print(f"update banner helper: {banner_exe.stat().st_size / 1024:.1f} KiB")
+    return banner_exe
+
+
 def package():
     subprocess.run([str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")),
                     "-PwindowsX64", "installDist"], cwd=ROOT, check=True)
@@ -312,7 +336,8 @@ def package():
                 raise ValueError("Backend version mismatch")
         if not (app / "mpv/libmpv-2.dll").is_file():
             raise ValueError("Missing libmpv")
-        nsis("installer.nsi", OUTPUT=setup, ICONFILE=icon, PAYLOAD=app, REMOVEFILES=manifest, VERSION=VERSION)
+        banner_exe = build_update_banner(work, icon)
+        nsis("installer.nsi", OUTPUT=setup, ICONFILE=icon, BANNEREXE=banner_exe, PAYLOAD=app, REMOVEFILES=manifest, VERSION=VERSION)
         pin_pe_timestamp(setup)
         if setup.stat().st_size >= 200_000_000:
             raise ValueError("Installer exceeds the 200 MB limit")
