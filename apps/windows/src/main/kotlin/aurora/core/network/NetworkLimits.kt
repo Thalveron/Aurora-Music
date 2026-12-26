@@ -1,5 +1,6 @@
 package aurora.core.network
 
+import java.net.ProxySelector
 import java.net.URI
 import java.net.InetAddress
 import java.net.http.HttpClient
@@ -38,6 +39,30 @@ internal val sharedHttpFollowRedirect: HttpClient by lazy {
     HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
         .followRedirects(HttpClient.Redirect.NORMAL)
+        .build()
+}
+
+/**
+ * Dedicated HTTP/1.1 client for update checks/downloads that respects the OS system proxy
+ * (via `-Djava.net.useSystemProxies=true`) and avoids stale long-lived HTTP/2 socket reuse
+ * after sleep/wake or VPN/TUN transitions.
+ */
+internal val updateHttpClient: HttpClient by lazy {
+    HttpClient.newBuilder()
+        .version(HttpClient.Version.HTTP_1_1)
+        .connectTimeout(Duration.ofSeconds(8))
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .proxy(ProxySelector.getDefault())
+        .build()
+}
+
+/** Direct (NO_PROXY) HTTP/1.1 fallback client used if a configured system proxy is unreachable. */
+internal val updateHttpDirectClient: HttpClient by lazy {
+    HttpClient.newBuilder()
+        .version(HttpClient.Version.HTTP_1_1)
+        .connectTimeout(Duration.ofSeconds(8))
+        .followRedirects(HttpClient.Redirect.NORMAL)
+        .proxy(HttpClient.Builder.NO_PROXY)
         .build()
 }
 

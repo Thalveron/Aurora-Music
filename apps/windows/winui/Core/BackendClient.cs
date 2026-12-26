@@ -786,6 +786,7 @@ public sealed class BackendClient : IDisposable
         info.ArgumentList.Add("-XX:+UseSerialGC");
         info.ArgumentList.Add("-XX:MaxMetaspaceSize=128m");
         info.ArgumentList.Add("-XX:ActiveProcessorCount=4");
+        info.ArgumentList.Add("-Djava.net.useSystemProxies=true");
         info.ArgumentList.Add("-Daurora.mpv=" + Path.Combine(home, "mpv"));
         foreach (var candidate in new[]
         {
@@ -2151,7 +2152,7 @@ public sealed class BackendClient : IDisposable
         return Task.CompletedTask;
     }
 
-    public async Task<UpdateCheckDto> CheckUpdateAsync(int timeoutMs = 30000)
+    public async Task<UpdateCheckDto> CheckUpdateAsync(int timeoutMs = 35000)
     {
         var root = await RequestAsync(new Dictionary<string, object?> { ["cmd"] = "checkUpdate" }, timeoutMs)
             .ConfigureAwait(false);

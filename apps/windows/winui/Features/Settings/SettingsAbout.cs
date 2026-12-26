@@ -268,7 +268,7 @@ public sealed partial class MainWindow
                     "upToDate" => T("已是最新", "Up to date") + routeSuffix,
                     "noRelease" => T("暂无发布版本", "No releases"),
                     "rateLimited" => T("请求过于频繁", "Rate limited"),
-                    "networkError" => T("网络连接失败", "Network error"),
+                    "networkError" => FormatUpdateNetworkError(_lastUpdate.Error),
                     "cancelled" => T("已取消下载", "Download cancelled") +
                         (!string.IsNullOrWhiteSpace(_lastUpdate.Version) ? $" · v{_lastUpdate.Version}" : ""),
                     "noAsset" => "v" + _lastUpdate.Version + T("（无安装包）", " (no installer)"),
@@ -380,6 +380,10 @@ public sealed partial class MainWindow
                     if (_cleanedUp != 0) return;
                     _lastUpdate = result;
                     if (!string.IsNullOrEmpty(result.Route)) _updateRoute = result.Route;
+                    if (result.Kind == "networkError")
+                    {
+                        AppLogger.Warn("SettingsAbout.StartupUpdateCheck", $"Startup update check failed: {result.Error}");
+                    }
                     UpdateAvailableBadgeUi();
                     if (SettingsPanel.Visibility == Visibility.Visible) BuildAboutUpdateRows();
                     if (result.Kind == "available" && !string.IsNullOrWhiteSpace(result.AssetUrl))
@@ -413,6 +417,10 @@ public sealed partial class MainWindow
         {
             _lastUpdate = await _backend.CheckUpdateAsync();
             _updateRoute = _lastUpdate.Route;
+            if (_lastUpdate.Kind == "networkError")
+            {
+                AppLogger.Warn("SettingsAbout.CheckUpdate", $"Update check networkError: {_lastUpdate.Error}");
+            }
             UpdateAvailableBadgeUi();
         }
         catch (Exception ex)
@@ -425,6 +433,21 @@ public sealed partial class MainWindow
             _checkingUpdate = false;
             BuildAboutUpdateRows();
         }
+    }
+
+    private static string FormatUpdateNetworkError(string? detail)
+    {
+        var baseText = T("网络连接失败", "Network error");
+        if (string.IsNullOrWhiteSpace(detail)) return baseText;
+        var clean = detail.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (string.Equals(clean, baseText, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(clean, "Network connection failed", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(clean, "网络连接失败", StringComparison.OrdinalIgnoreCase))
+        {
+            return baseText;
+        }
+        if (clean.Length > 48) clean = clean[..48] + "…";
+        return $"{baseText} · {clean}";
     }
 
     private void UpdateProgressIndicators()

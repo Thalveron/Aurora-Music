@@ -95,7 +95,7 @@ class UpdatesTest {
         assertNull(Updates.pickAsset(release, UpdatePlatform.WINDOWS, "arm64"))
     }
 
-    @Test fun manifestCheckStaysPinnedToOfficialGithubRawAndRejectsMirror() {
+    @Test fun manifestCheckStaysPinnedToOfficialGithubHostsAndRejectsMirror() {
         val json = manifestJson("0.5.1", "Official only", "Aurora-Music-0.5.1-windows-x64-setup.exe", 3, hash)
         val seenHosts = CopyOnWriteArrayList<String>()
         val result = Updates.check(
@@ -111,16 +111,54 @@ class UpdatesTest {
         assertEquals(UpdateRoute.DIRECT, available.route)
         assertEquals(listOf("raw.githubusercontent.com"), seenHosts.toList())
 
-        // Official failure must NOT fall back to third-party gh-proxy.com for checksum manifest.
+        // When primary GitHub Raw fails, fall back to official api.github.com raw manifest endpoint.
+        val fallbackHosts = CopyOnWriteArrayList<String>()
+        val fallbackResult = Updates.check(
+            installedVersion = "0.5.0",
+            platform = UpdatePlatform.WINDOWS,
+            arch = "x64",
+        ) { uri, accept, _ ->
+            fallbackHosts += uri.host.orEmpty()
+            if (uri.host == "raw.githubusercontent.com") {
+                throw IOException("Primary raw timed out")
+            }
+            assertEquals("api.github.com", uri.host)
+            assertEquals("application/vnd.github.raw+json", accept)
+            UpdateHttpResponse(200, uri, ByteArrayInputStream(json.toByteArray()), "application/vnd.github.raw+json")
+        }
+        val fallbackAvail = assertIs<UpdateCheck.Available>(fallbackResult)
+        assertEquals("0.5.1", fallbackAvail.release.version)
+        assertEquals(UpdateRoute.DIRECT, fallbackAvail.route)
+        assertEquals(listOf("raw.githubusercontent.com", "api.github.com"), fallbackHosts.toList())
+
+        // If both primary (1st try) and api.github.com fail transiently, retry primary once and recover.
+        val retryCalls = AtomicInteger(0)
+        val retryResult = Updates.check(
+            installedVersion = "0.5.0",
+            platform = UpdatePlatform.WINDOWS,
+            arch = "x64",
+        ) { uri, _, _ ->
+            val call = retryCalls.incrementAndGet()
+            if (call <= 2) throw IOException("Transient failure #$call")
+            assertEquals("raw.githubusercontent.com", uri.host)
+            UpdateHttpResponse(200, uri, ByteArrayInputStream(json.toByteArray()), "application/json")
+        }
+        assertIs<UpdateCheck.Available>(retryResult)
+        assertEquals(3, retryCalls.get())
+
+        // Official failure must NEVER fall back to third-party gh-proxy.com for checksum manifest.
+        val failedHosts = CopyOnWriteArrayList<String>()
         val failResult = Updates.check(
             installedVersion = "0.5.0",
             platform = UpdatePlatform.WINDOWS,
             arch = "x64",
         ) { uri, _, _ ->
-            assertEquals("raw.githubusercontent.com", uri.host)
+            failedHosts += uri.host.orEmpty()
+            assertTrue(uri.host in setOf("raw.githubusercontent.com", "api.github.com"), "Unexpected host: ${uri.host}")
             throw IOException("Direct connection timed out")
         }
         assertIs<UpdateCheck.NetworkError>(failResult)
+        assertEquals(listOf("raw.githubusercontent.com", "api.github.com", "raw.githubusercontent.com"), failedHosts.toList())
 
         // Path traversal in release URL must be rejected.
         assertFalse(Updates.isTrustedReleaseUrl(URI("https://github.com/Thalveron/Aurora-Music/releases/download/../../evil/repo/setup.exe")))

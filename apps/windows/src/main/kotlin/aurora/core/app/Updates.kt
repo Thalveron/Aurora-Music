@@ -9,9 +9,13 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.IOException
 import java.io.InputStream
+import java.net.Proxy
+import java.net.ProxySelector
 import java.net.URI
+import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.net.http.HttpTimeoutException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.MessageDigest
@@ -90,17 +94,20 @@ internal object Updates {
     const val GH_PROXY_PREFIX = "https://gh-proxy.com/"
     const val UPDATE_MANIFEST_PRIMARY_URL =
         "https://raw.githubusercontent.com/$OWNER/$REPO/main/updates/windows.json"
+    const val UPDATE_MANIFEST_API_URL =
+        "https://api.github.com/repos/$OWNER/$REPO/contents/updates/windows.json"
     const val UPDATE_MANIFEST_MIRROR_URL = "$GH_PROXY_PREFIX$UPDATE_MANIFEST_PRIMARY_URL"
 
     val pageUri: URI get() = URI(PROJECT_URL)
 
-    internal val CHECK_TIMEOUT: Duration = Duration.ofMillis(4500)
-    internal val PROBE_TIMEOUT: Duration = Duration.ofMillis(3500)
+    internal val CHECK_TIMEOUT: Duration = Duration.ofMillis(8000)
+    internal val PROBE_TIMEOUT: Duration = Duration.ofMillis(4500)
     internal val DOWNLOAD_TIMEOUT: Duration = Duration.ofMinutes(5)
     internal const val DEFAULT_DIRECT_GRACE_MS: Long = 250L
 
     private val trustedDirectHosts = setOf(
         "github.com",
+        "api.github.com",
         "raw.githubusercontent.com",
         "objects.githubusercontent.com",
         "release-assets.githubusercontent.com",
@@ -133,47 +140,72 @@ internal object Updates {
     val currentArch: String
         get() = normalizeArch(System.getProperty("os.arch").orEmpty())
 
-    private val http get() = sharedHttpFollowRedirect
+    private fun hasActiveSystemProxy(uri: URI): Boolean = runCatching {
+        ProxySelector.getDefault()?.select(uri)?.any { it.type() != Proxy.Type.DIRECT } == true
+    }.getOrDefault(false)
 
-    private fun defaultFetch(uri: URI, accept: String, timeout: Duration): UpdateHttpResponse {
-        val req = HttpRequest.newBuilder(uri)
+    private fun sendUpdateRequest(client: HttpClient, uri: URI, accept: String, timeout: Duration): UpdateHttpResponse {
+        val builder = HttpRequest.newBuilder(uri)
             .header("Accept", accept)
             .header("User-Agent", "Aurora-Music-Updater")
+            .header("Cache-Control", "no-cache")
             .timeout(timeout)
             .GET()
-            .build()
-        val resp: HttpResponse<InputStream> = http.send(req, HttpResponse.BodyHandlers.ofInputStream())
+        if (uri.host.equals("api.github.com", ignoreCase = true)) {
+            builder.header("X-GitHub-Api-Version", "2022-11-28")
+        }
+        val resp: HttpResponse<InputStream> = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream())
         val contentType = resp.headers().firstValue("Content-Type").orElse("")
         return UpdateHttpResponse(resp.statusCode(), resp.uri(), resp.body(), contentType)
     }
 
+    private fun defaultFetch(uri: URI, accept: String, timeout: Duration): UpdateHttpResponse =
+        try {
+            sendUpdateRequest(updateHttpClient, uri, accept, timeout)
+        } catch (e: IOException) {
+            if (!hasActiveSystemProxy(uri)) throw e
+            DiagLogger.warn(
+                "Updates.fetch",
+                "System proxy request failed for ${uri.host}; retrying direct: ${e.javaClass.simpleName}: ${e.message}",
+            )
+            sendUpdateRequest(updateHttpDirectClient, uri, accept, timeout)
+        }
+
     private fun defaultProbe(uri: URI, route: UpdateRoute, timeout: Duration): Boolean {
-        fun tryRequest(useRangeGet: Boolean): Int {
+        fun tryRequest(client: HttpClient, useRangeGet: Boolean): Int {
             val builder = HttpRequest.newBuilder(uri)
                 .header("User-Agent", "Aurora-Music-Updater")
+                .header("Cache-Control", "no-cache")
                 .timeout(timeout)
             val req = if (useRangeGet) {
                 builder.header("Range", "bytes=0-0").GET().build()
             } else {
                 builder.method("HEAD", HttpRequest.BodyPublishers.noBody()).build()
             }
-            val resp = http.send(req, HttpResponse.BodyHandlers.discarding())
+            val resp = client.send(req, HttpResponse.BodyHandlers.discarding())
             val ct = resp.headers().firstValue("Content-Type").orElse("").lowercase()
             if (ct.contains("text/html")) return 406
             if (!isTrustedFinalHost(resp.uri().host, route)) return 403
             return resp.statusCode()
         }
-        return try {
-            val headStatus = tryRequest(useRangeGet = false)
+        fun probeWith(client: HttpClient): Boolean {
+            val headStatus = tryRequest(client, useRangeGet = false)
             if (headStatus == 200 || headStatus == 206) return true
             if (headStatus == 405 || headStatus == 501 || headStatus == 400) {
-                val rangeStatus = tryRequest(useRangeGet = true)
-                rangeStatus == 200 || rangeStatus == 206
-            } else {
+                val rangeStatus = tryRequest(client, useRangeGet = true)
+                return rangeStatus == 200 || rangeStatus == 206
+            }
+            return false
+        }
+        return try {
+            probeWith(updateHttpClient)
+        } catch (_: Exception) {
+            if (!hasActiveSystemProxy(uri)) return false
+            try {
+                probeWith(updateHttpDirectClient)
+            } catch (_: Exception) {
                 false
             }
-        } catch (_: Exception) {
-            false
         }
     }
 
@@ -415,6 +447,18 @@ internal object Updates {
         fetch = ::defaultFetch,
     )
 
+    private fun summarizeCheckError(e: Exception): String = when (e) {
+        is HttpTimeoutException, is java.net.SocketTimeoutException ->
+            tr("请求超时", "Request timed out")
+        is java.net.UnknownHostException -> "DNS"
+        is javax.net.ssl.SSLException -> "TLS"
+        is java.net.ConnectException -> "Connection refused"
+        else -> {
+            val msg = e.localizedMessage?.trim().orEmpty()
+            if (msg.isNotBlank()) msg.take(80) else e.javaClass.simpleName
+        }
+    }
+
     internal fun check(
         installedVersion: String?,
         platform: UpdatePlatform = currentPlatform,
@@ -423,34 +467,77 @@ internal object Updates {
         fetch: (URI, String, Duration) -> UpdateHttpResponse = ::defaultFetch,
     ): UpdateCheck {
         // Security (SEC-H1): Always fetch the authoritative SHA-256 manifest strictly from
-        // official GitHub Raw. Never trust a third-party mirror (gh-proxy.com) to supply both
-        // the checksum manifest and the mirrored binary.
+        // official first-party GitHub hosts (raw.githubusercontent.com -> api.github.com ->
+        // retry raw.githubusercontent.com). Never trust a third-party mirror (gh-proxy.com)
+        // to supply both the checksum manifest and the mirrored binary.
         val _unusedGrace = directGraceMs
         if (_unusedGrace < -1L) return UpdateCheck.NoRelease
-        return try {
-            val response = fetch(URI(UPDATE_MANIFEST_PRIMARY_URL), "application/json", CHECK_TIMEOUT)
-            if (response.statusCode != 200) {
-                response.body.close()
-                return UpdateCheck.NetworkError("HTTP ${response.statusCode}")
-            }
-            if (response.contentType.lowercase().contains("text/html")) {
-                response.body.close()
-                return UpdateCheck.NetworkError("Unexpected HTML response")
-            }
-            if (!response.finalUri.scheme.equals("https", ignoreCase = true) ||
-                !isTrustedFinalHost(response.finalUri.host, UpdateRoute.DIRECT)
-            ) {
-                response.body.close()
-                return UpdateCheck.NetworkError(
-                    tf("更新清单被重定向到不可信来源：%s", "Update manifest redirected to an untrusted source: %s", response.finalUri.host.orEmpty()),
+
+        val primaryUri = URI(UPDATE_MANIFEST_PRIMARY_URL)
+        val apiUri = URI(UPDATE_MANIFEST_API_URL)
+        val attempts = listOf(
+            primaryUri to "application/json",
+            apiUri to "application/vnd.github.raw+json",
+            primaryUri to "application/json",
+        )
+
+        var lastError = tr("网络连接失败", "Network connection failed")
+        var sawUntrustedRedirect = false
+        for ((idx, target) in attempts.withIndex()) {
+            val (uri, accept) = target
+            val attemptNo = idx + 1
+            // Do not waste a third retry on primary if an untrusted redirect already happened on both hosts.
+            if (idx == 2 && sawUntrustedRedirect) break
+            val t0 = System.currentTimeMillis()
+            try {
+                val response = fetch(uri, accept, CHECK_TIMEOUT)
+                val elapsedMs = System.currentTimeMillis() - t0
+                if (response.statusCode != 200) {
+                    response.body.close()
+                    lastError = "HTTP ${response.statusCode}"
+                    DiagLogger.warn(
+                        "Updates.check",
+                        "Official manifest attempt $attemptNo/${attempts.size} failed host=${uri.host} status=${response.statusCode} elapsed=${elapsedMs}ms",
+                    )
+                    continue
+                }
+                if (response.contentType.lowercase().contains("text/html")) {
+                    response.body.close()
+                    lastError = "Unexpected HTML response"
+                    DiagLogger.warn(
+                        "Updates.check",
+                        "Official manifest attempt $attemptNo/${attempts.size} returned HTML host=${uri.host} ct=${response.contentType} elapsed=${elapsedMs}ms",
+                    )
+                    continue
+                }
+                if (!response.finalUri.scheme.equals("https", ignoreCase = true) ||
+                    !isTrustedFinalHost(response.finalUri.host, UpdateRoute.DIRECT)
+                ) {
+                    response.body.close()
+                    sawUntrustedRedirect = true
+                    lastError = tf(
+                        "更新清单被重定向到不可信来源：%s",
+                        "Update manifest redirected to an untrusted source: %s",
+                        response.finalUri.host.orEmpty(),
+                    )
+                    DiagLogger.warn(
+                        "Updates.check",
+                        "Official manifest attempt $attemptNo/${attempts.size} untrusted redirect from=${uri.host} to=${response.finalUri.host} elapsed=${elapsedMs}ms",
+                    )
+                    continue
+                }
+                val body = readSmall(response)
+                return parseManifest(body, installedVersion, platform, arch, UpdateRoute.DIRECT)
+            } catch (e: Exception) {
+                val elapsedMs = System.currentTimeMillis() - t0
+                lastError = summarizeCheckError(e)
+                DiagLogger.warn(
+                    "Updates.check",
+                    "Official manifest attempt $attemptNo/${attempts.size} exception host=${uri.host} elapsed=${elapsedMs}ms: ${e.javaClass.simpleName}: ${e.message}",
                 )
             }
-            val body = readSmall(response)
-            parseManifest(body, installedVersion, platform, arch, UpdateRoute.DIRECT)
-        } catch (e: Exception) {
-            DiagLogger.warn("Updates.check", "Official update manifest check failed: ${e.javaClass.simpleName}: ${e.message}")
-            UpdateCheck.NetworkError(e.localizedMessage ?: tr("网络连接失败", "Network connection failed"))
         }
+        return UpdateCheck.NetworkError(lastError)
     }
 
     internal fun probeDownloadRoute(
