@@ -20,6 +20,17 @@ using AuroraWinUI.Features.Tray;
 
 namespace AuroraWinUI.Features.NowPlaying;
 
+public enum DesktopLyricActiveSlot
+{
+    Top = 0,
+    Bottom = 1,
+}
+
+public readonly record struct DesktopLyricLineSlots(
+    string TopText,
+    string BottomText,
+    DesktopLyricActiveSlot ActiveSlot);
+
 /// <summary>
 /// True per-pixel transparent desktop lyrics overlay powered by Win32 WS_EX_LAYERED +
 /// UpdateLayeredWindow (Premultiplied BGRA32) and Win2D GPU offscreen rendering:
@@ -93,7 +104,8 @@ public sealed class DesktopLyricsWindow
     private CanvasTextFormat? _cachedFmt2;
     private CanvasTextLayout? _cachedLayout1;
     private CanvasTextLayout? _cachedLayout2;
-    private string _cachedLayoutKey = "";
+    private string _cachedLayout1Key = "";
+    private string _cachedLayout2Key = "";
 
     private bool _dirty = true;
     private string _lastFrameSig = "";
@@ -472,26 +484,19 @@ public sealed class DesktopLyricsWindow
         }
         _activeIndex = index;
 
-        string line1;
-        string line2;
-        double sweepProgress;
-        if (index < 0)
-        {
-            line1 = !string.IsNullOrWhiteSpace(_optimisticTitle)
-                ? _optimisticTitle!
-                : (string.IsNullOrWhiteSpace(_state?.Track?.Title) ? "Aurora Music" : _state!.Track!.Title);
-            line2 = _cues.Count > 0 ? _cues[0].Text : "";
-            sweepProgress = 1.0;
-        }
-        else
-        {
-            line1 = _cues[index].Text;
-            line2 = index + 1 < _cues.Count ? _cues[index + 1].Text : "";
-            sweepProgress = LyricSweepHelper.ComputeLineProgress(_cues, index, pos, _state?.Length ?? 0);
-        }
+        var singleLine = style == "ONE_LINE";
+        var fallbackTitle = !string.IsNullOrWhiteSpace(_optimisticTitle)
+            ? _optimisticTitle!
+            : (string.IsNullOrWhiteSpace(_state?.Track?.Title) ? "Aurora Music" : _state!.Track!.Title);
+
+        var slots = ResolveLineSlots(_cues, index, singleLine, fallbackTitle);
+        var hasActiveLyric = index >= 0 && index < _cues.Count;
+        var sweepProgress = hasActiveLyric
+            ? LyricSweepHelper.ComputeLineProgress(_cues, index, pos, _state?.Length ?? 0)
+            : 1.0;
 
         var sweepBucket = (int)Math.Round(sweepProgress * 500.0);
-        var frameSig = $"{line1}\u0000{line2}\u0000{sweepBucket}|{style}|{fontSize}|{showHoverChrome}|{_hoveredButton}|{locked}|{pixelW}x{pixelH}|{colors}|{(int)(textOpacity * 100)}|{(int)(bgOpacity * 100)}";
+        var frameSig = $"{slots.TopText}\u0000{slots.BottomText}\u0000{(int)slots.ActiveSlot}|{hasActiveLyric}|{sweepBucket}|{style}|{fontSize}|{showHoverChrome}|{_hoveredButton}|{locked}|{pixelW}x{pixelH}|{colors}|{(int)(textOpacity * 100)}|{(int)(bgOpacity * 100)}";
         if (!_dirty && frameSig == _lastFrameSig) return;
         _lastFrameSig = frameSig;
         _dirty = false;
@@ -537,7 +542,7 @@ public sealed class DesktopLyricsWindow
                 cardRect.Width - 40,
                 Math.Max(20, cardRect.Height - InnerToolbarHeight - 16));
 
-            DrawLyricLines(ds, lyricsRect, line1, line2, style, fontSize, textOpacity, colors, sweepProgress);
+            DrawLyricLines(ds, lyricsRect, slots, hasActiveLyric, style, fontSize, textOpacity, colors, sweepProgress);
 
             // Draw the 6 pure-vector icons neatly inside the top-center of the card (instant show on hover)
             DrawInnerToolbar(ds, cardRect, showHoverChrome);
@@ -582,11 +587,47 @@ public sealed class DesktopLyricsWindow
         }
     }
 
+    /// <summary>
+    /// Resolves top/bottom desktop lyric slot text and which slot is active (highlighted/sweeping).
+    /// In two-line modes (TWO_LINES and TWO_LINES_STAGGERED), even activeIndex stays on Top while
+    /// Bottom previews activeIndex+1; odd activeIndex stays in place on Bottom while Top replaces
+    /// the finished line with activeIndex+1 preview (or empty on the last line).
+    /// </summary>
+    public static DesktopLyricLineSlots ResolveLineSlots(
+        IReadOnlyList<CueDto>? cues,
+        int activeIndex,
+        bool singleLine,
+        string fallbackTitle)
+    {
+        var safeTitle = string.IsNullOrWhiteSpace(fallbackTitle) ? "Aurora Music" : fallbackTitle;
+        if (cues is null || cues.Count == 0 || activeIndex < 0 || activeIndex >= cues.Count)
+        {
+            var introPreview = !singleLine && cues is not null && cues.Count > 0
+                ? (cues[0].Text ?? "")
+                : "";
+            return new DesktopLyricLineSlots(safeTitle, introPreview, DesktopLyricActiveSlot.Top);
+        }
+
+        var currentText = cues[activeIndex].Text ?? "";
+        if (singleLine)
+        {
+            return new DesktopLyricLineSlots(currentText, "", DesktopLyricActiveSlot.Top);
+        }
+
+        var nextText = activeIndex + 1 < cues.Count ? (cues[activeIndex + 1].Text ?? "") : "";
+        if ((activeIndex & 1) == 0)
+        {
+            return new DesktopLyricLineSlots(currentText, nextText, DesktopLyricActiveSlot.Top);
+        }
+
+        return new DesktopLyricLineSlots(nextText, currentText, DesktopLyricActiveSlot.Bottom);
+    }
+
     private void DrawLyricLines(
         CanvasDrawingSession ds,
         Rect lyricsRect,
-        string line1,
-        string line2,
+        DesktopLyricLineSlots slots,
+        bool hasActiveLyric,
         string style,
         int fontSize,
         float textOpacity,
@@ -609,26 +650,42 @@ public sealed class DesktopLyricsWindow
             : fullW;
         var stageLeft = (float)lyricsRect.X + ((float)lyricsRect.Width - stageW) * 0.5f;
 
-        var text1 = line1 ?? "";
-        var text2 = (!singleLine && !string.IsNullOrWhiteSpace(line2)) ? line2 : "";
-        var layoutKey = $"{text1}\u0000{text2}\u0000{unifiedSize}|{stageW:F1}|{staggered}|{singleLine}";
-        if (_cachedLayout1 is null || layoutKey != _cachedLayoutKey)
+        var text1 = slots.TopText ?? "";
+        var text2 = singleLine ? "" : (slots.BottomText ?? "");
+
+        // Cache top and bottom CanvasTextLayouts independently so only the replaced preview line rebuilds.
+        var key1 = !string.IsNullOrWhiteSpace(text1)
+            ? $"{text1}\u0000{unifiedSize}|{stageW:F1}|{staggered}"
+            : "";
+        if (key1 != _cachedLayout1Key || (key1.Length > 0 && _cachedLayout1 is null))
         {
-            DisposeTextLayouts();
-            _cachedLayoutKey = layoutKey;
-            _cachedFmt1 = new CanvasTextFormat
+            DisposeTextLayout1();
+            _cachedLayout1Key = key1;
+            if (key1.Length > 0)
             {
-                FontFamily = "Microsoft YaHei UI",
-                FontSize = unifiedSize,
-                FontWeight = FontWeights.Bold,
-                HorizontalAlignment = staggered ? CanvasHorizontalAlignment.Left : CanvasHorizontalAlignment.Center,
-                VerticalAlignment = CanvasVerticalAlignment.Top,
-                WordWrapping = CanvasWordWrapping.NoWrap,
-                TrimmingGranularity = CanvasTextTrimmingGranularity.Character,
-                TrimmingSign = CanvasTrimmingSign.Ellipsis,
-            };
-            _cachedLayout1 = new CanvasTextLayout(ds, text1, _cachedFmt1, stageW, unifiedSize * 1.5f);
-            if (text2.Length > 0)
+                _cachedFmt1 = new CanvasTextFormat
+                {
+                    FontFamily = "Microsoft YaHei UI",
+                    FontSize = unifiedSize,
+                    FontWeight = FontWeights.Bold,
+                    HorizontalAlignment = staggered ? CanvasHorizontalAlignment.Left : CanvasHorizontalAlignment.Center,
+                    VerticalAlignment = CanvasVerticalAlignment.Top,
+                    WordWrapping = CanvasWordWrapping.NoWrap,
+                    TrimmingGranularity = CanvasTextTrimmingGranularity.Character,
+                    TrimmingSign = CanvasTrimmingSign.Ellipsis,
+                };
+                _cachedLayout1 = new CanvasTextLayout(ds, text1, _cachedFmt1, stageW, unifiedSize * 1.5f);
+            }
+        }
+
+        var key2 = !string.IsNullOrWhiteSpace(text2)
+            ? $"{text2}\u0000{unifiedSize}|{stageW:F1}|{staggered}"
+            : "";
+        if (key2 != _cachedLayout2Key || (key2.Length > 0 && _cachedLayout2 is null))
+        {
+            DisposeTextLayout2();
+            _cachedLayout2Key = key2;
+            if (key2.Length > 0)
             {
                 _cachedFmt2 = new CanvasTextFormat
                 {
@@ -644,74 +701,125 @@ public sealed class DesktopLyricsWindow
                 _cachedLayout2 = new CanvasTextLayout(ds, text2, _cachedFmt2, stageW, unifiedSize * 1.5f);
             }
         }
+
         var layout1 = _cachedLayout1;
         var layout2 = _cachedLayout2;
+        if (layout1 is null && layout2 is null) return;
 
-        try
+        // Desktop lyrics always use high-luminance analogous cover hue (never dark text + white border).
+        static Color ScaleAlpha(Color c, float factor) =>
+            Color.FromArgb((byte)Math.Clamp((int)Math.Round(c.A * factor), 0, 255), c.R, c.G, c.B);
+
+        var baseLit = colors.EffectiveDesktopLit;
+        var baseGlow = colors.EffectiveDesktopGlow;
+        var baseUnsung = colors.EffectiveDesktopUnsung;
+
+        var litCol = ScaleAlpha(baseLit, textOpacity);
+        var glowCol = ScaleAlpha(baseGlow, textOpacity);
+        var unsungBaseAlpha = Math.Max(baseUnsung.A, (byte)195);
+        var unsungCol = Color.FromArgb(
+            (byte)Math.Clamp((int)Math.Round(unsungBaseAlpha * textOpacity), 0, 255),
+            baseUnsung.R,
+            baseUnsung.G,
+            baseUnsung.B);
+
+        // Single-line mode or title-only idle state (no lyrics) centers the single line vertically.
+        // Two-line modes with active lyrics (or intro preview) use fixed two-slot vertical coordinates
+        // so the singing line never shifts vertically when the opposite preview slot is replaced or cleared.
+        var useTwoSlotGeometry = !singleLine && (hasActiveLyric || layout2 is not null);
+        float y1;
+        float y2;
+        if (useTwoSlotGeometry)
         {
-            var h1 = (float)Math.Max(unifiedSize * 1.18, layout1.LayoutBounds.Height);
-            var h2 = layout2 is not null ? (float)Math.Max(unifiedSize * 1.18, layout2.LayoutBounds.Height) : 0f;
-            var totalH = layout2 is not null ? (h1 + lineGap + h2) : h1;
-            var startY = (float)lyricsRect.Y + ((float)lyricsRect.Height - totalH) * 0.5f;
+            var slotH = unifiedSize * 1.32f;
+            var totalH = slotH * 2f + lineGap;
+            y1 = (float)lyricsRect.Y + ((float)lyricsRect.Height - totalH) * 0.5f;
+            y2 = y1 + slotH + lineGap;
+        }
+        else
+        {
+            var h1 = layout1 is not null ? (float)Math.Max(unifiedSize * 1.18, layout1.LayoutBounds.Height) : unifiedSize * 1.18f;
+            y1 = (float)lyricsRect.Y + ((float)lyricsRect.Height - h1) * 0.5f;
+            y2 = y1;
+        }
 
-            DrawTextShadow(ds, layout1, stageLeft, startY, textOpacity);
-
-            // Desktop lyrics always use high-luminance analogous cover hue (never dark text + white border).
-            static Color ScaleAlpha(Color c, float factor) =>
-                Color.FromArgb((byte)Math.Clamp((int)Math.Round(c.A * factor), 0, 255), c.R, c.G, c.B);
-
-            var baseLit = colors.EffectiveDesktopLit;
-            var baseGlow = colors.EffectiveDesktopGlow;
-            var baseUnsung = colors.EffectiveDesktopUnsung;
-
-            var litCol = ScaleAlpha(baseLit, textOpacity);
-            var glowCol = ScaleAlpha(baseGlow, textOpacity);
-            var unsungBaseAlpha = Math.Max(baseUnsung.A, (byte)195);
-            var unsungCol = Color.FromArgb(
-                (byte)Math.Clamp((int)Math.Round(unsungBaseAlpha * textOpacity), 0, 255),
-                baseUnsung.R,
-                baseUnsung.G,
-                baseUnsung.B);
-
-            var bounds1 = layout1.LayoutBounds;
-            var sweepStartX = stageLeft + (float)bounds1.Left;
-            var sweepEndX = stageLeft + (float)Math.Max(bounds1.Left + 1.0, bounds1.Right);
-            var p = (float)Math.Clamp(sweepProgress, 0.0, 1.0);
-
-            // Wide feathered flowing-light gradient (matching LuminousLyricsView):
-            // 11% half-width feather (~22% smooth transition band) with HighlightGlowColor at the frontier
-            const float feather = 0.11f;
-            var center = p * (1f + feather * 2f) - feather;
-            var lead = Math.Clamp(center - feather, 0f, 1f);
-            var mid = Math.Clamp(center, 0f, 1f);
-            var trail = Math.Clamp(center + feather, 0f, 1f);
-
-            var stops = new[]
+        if (layout1 is not null)
+        {
+            if (slots.ActiveSlot == DesktopLyricActiveSlot.Top)
             {
-                new CanvasGradientStop { Position = 0f, Color = litCol },
-                new CanvasGradientStop { Position = lead, Color = litCol },
-                new CanvasGradientStop { Position = mid, Color = glowCol },
-                new CanvasGradientStop { Position = trail, Color = unsungCol },
-                new CanvasGradientStop { Position = 1f, Color = unsungCol },
-            };
-            using var sweepBrush = new CanvasLinearGradientBrush(ds, stops)
+                DrawActiveLyricLine(ds, layout1, stageLeft, y1, textOpacity, litCol, glowCol, unsungCol, sweepProgress);
+            }
+            else
             {
-                StartPoint = new Vector2(sweepStartX, startY),
-                EndPoint = new Vector2(sweepEndX, startY),
-            };
-            ds.DrawTextLayout(layout1, stageLeft, startY, sweepBrush);
-
-            if (layout2 is not null)
-            {
-                var y2 = startY + h1 + lineGap;
-                DrawTextShadow(ds, layout2, stageLeft, y2, textOpacity * 0.90f);
-                ds.DrawTextLayout(layout2, stageLeft, y2, unsungCol);
+                DrawPreviewLyricLine(ds, layout1, stageLeft, y1, textOpacity, unsungCol);
             }
         }
-        finally
+
+        if (layout2 is not null)
         {
-            // Layouts are cached across frames and disposed in DisposeTextLayouts().
+            if (slots.ActiveSlot == DesktopLyricActiveSlot.Bottom)
+            {
+                DrawActiveLyricLine(ds, layout2, stageLeft, y2, textOpacity, litCol, glowCol, unsungCol, sweepProgress);
+            }
+            else
+            {
+                DrawPreviewLyricLine(ds, layout2, stageLeft, y2, textOpacity, unsungCol);
+            }
         }
+    }
+
+    private static void DrawActiveLyricLine(
+        CanvasDrawingSession ds,
+        CanvasTextLayout layout,
+        float stageLeft,
+        float y,
+        float textOpacity,
+        Color litCol,
+        Color glowCol,
+        Color unsungCol,
+        double sweepProgress)
+    {
+        DrawTextShadow(ds, layout, stageLeft, y, textOpacity);
+
+        var bounds = layout.LayoutBounds;
+        var sweepStartX = stageLeft + (float)bounds.Left;
+        var sweepEndX = stageLeft + (float)Math.Max(bounds.Left + 1.0, bounds.Right);
+        var p = (float)Math.Clamp(sweepProgress, 0.0, 1.0);
+
+        // Wide feathered flowing-light gradient (matching LuminousLyricsView):
+        // 11% half-width feather (~22% smooth transition band) with HighlightGlowColor at the frontier
+        const float feather = 0.11f;
+        var center = p * (1f + feather * 2f) - feather;
+        var lead = Math.Clamp(center - feather, 0f, 1f);
+        var mid = Math.Clamp(center, 0f, 1f);
+        var trail = Math.Clamp(center + feather, 0f, 1f);
+
+        var stops = new[]
+        {
+            new CanvasGradientStop { Position = 0f, Color = litCol },
+            new CanvasGradientStop { Position = lead, Color = litCol },
+            new CanvasGradientStop { Position = mid, Color = glowCol },
+            new CanvasGradientStop { Position = trail, Color = unsungCol },
+            new CanvasGradientStop { Position = 1f, Color = unsungCol },
+        };
+        using var sweepBrush = new CanvasLinearGradientBrush(ds, stops)
+        {
+            StartPoint = new Vector2(sweepStartX, y),
+            EndPoint = new Vector2(sweepEndX, y),
+        };
+        ds.DrawTextLayout(layout, stageLeft, y, sweepBrush);
+    }
+
+    private static void DrawPreviewLyricLine(
+        CanvasDrawingSession ds,
+        CanvasTextLayout layout,
+        float stageLeft,
+        float y,
+        float textOpacity,
+        Color unsungCol)
+    {
+        DrawTextShadow(ds, layout, stageLeft, y, textOpacity * 0.90f);
+        ds.DrawTextLayout(layout, stageLeft, y, unsungCol);
     }
 
     private static void DrawTextShadow(
@@ -1137,13 +1245,24 @@ public sealed class DesktopLyricsWindow
         _dibPixelH = 0;
     }
 
-    private void DisposeTextLayouts()
+    private void DisposeTextLayout1()
     {
         _cachedLayout1?.Dispose(); _cachedLayout1 = null;
-        _cachedLayout2?.Dispose(); _cachedLayout2 = null;
         _cachedFmt1?.Dispose(); _cachedFmt1 = null;
+        _cachedLayout1Key = "";
+    }
+
+    private void DisposeTextLayout2()
+    {
+        _cachedLayout2?.Dispose(); _cachedLayout2 = null;
         _cachedFmt2?.Dispose(); _cachedFmt2 = null;
-        _cachedLayoutKey = "";
+        _cachedLayout2Key = "";
+    }
+
+    private void DisposeTextLayouts()
+    {
+        DisposeTextLayout1();
+        DisposeTextLayout2();
     }
 
     private void DisposeGraphics()

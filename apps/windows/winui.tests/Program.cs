@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using AuroraWinUI.Core;
 using AuroraWinUI.Features.Library;
+using AuroraWinUI.Features.NowPlaying;
 
 namespace Aurora.WinUI.Tests;
 
@@ -25,6 +26,7 @@ internal static class Program
         Run("Quality filter counts sum to full collection total and omit DSD when absent", TestQualityFilterCountsFullCollection);
         Run("Quality filter includes DSD when present and matches each tier accurately", TestQualityFilterWithDsdAndMatching);
         Run("Every Application.Current.Resources lookup in WinUI C# references a defined resource key", TestAllWinUiResourceKeysExist);
+        Run("Desktop lyrics two-line slot allocation alternates top/bottom by parity and handles boundaries", TestDesktopLyricsParitySlotAllocation);
 
         Console.WriteLine($"DuplicateSongDetectorTests: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
@@ -329,5 +331,67 @@ internal static class Program
         }
 
         Assert(missing.Count == 0, "Missing Application.Current.Resources keys: " + string.Join(", ", missing));
+    }
+
+    private static void TestDesktopLyricsParitySlotAllocation()
+    {
+        var cues4 = new[]
+        {
+            new CueDto { At = 1000, Text = "L0" },
+            new CueDto { At = 2000, Text = "L1" },
+            new CueDto { At = 3000, Text = "L2" },
+            new CueDto { At = 4000, Text = "L3" },
+        };
+
+        // Even index 0 -> Top active ("L0"), Bottom preview ("L1")
+        var s0 = DesktopLyricsWindow.ResolveLineSlots(cues4, 0, singleLine: false, fallbackTitle: "Track A");
+        Assert(s0.TopText == "L0" && s0.BottomText == "L1" && s0.ActiveSlot == DesktopLyricActiveSlot.Top,
+            $"index 0 mismatch: {s0}");
+
+        // Odd index 1 -> Bottom stays "L1" and becomes active, Top replaces "L0" with preview "L2"
+        var s1 = DesktopLyricsWindow.ResolveLineSlots(cues4, 1, singleLine: false, fallbackTitle: "Track A");
+        Assert(s1.BottomText == "L1" && s1.TopText == "L2" && s1.ActiveSlot == DesktopLyricActiveSlot.Bottom,
+            $"index 1 mismatch: {s1}");
+
+        // Even index 2 -> Top stays "L2" and becomes active, Bottom replaces "L1" with preview "L3"
+        var s2 = DesktopLyricsWindow.ResolveLineSlots(cues4, 2, singleLine: false, fallbackTitle: "Track A");
+        Assert(s2.TopText == "L2" && s2.BottomText == "L3" && s2.ActiveSlot == DesktopLyricActiveSlot.Top,
+            $"index 2 mismatch: {s2}");
+
+        // Odd last line (index 3 of 4) -> Bottom stays "L3" active, Top cleared
+        var s3 = DesktopLyricsWindow.ResolveLineSlots(cues4, 3, singleLine: false, fallbackTitle: "Track A");
+        Assert(s3.BottomText == "L3" && s3.TopText == "" && s3.ActiveSlot == DesktopLyricActiveSlot.Bottom,
+            $"odd last line mismatch: {s3}");
+
+        // Even last line (index 4 of 5) -> Top stays "L4" active, Bottom cleared
+        var cues5 = new[]
+        {
+            new CueDto { At = 1000, Text = "L0" },
+            new CueDto { At = 2000, Text = "L1" },
+            new CueDto { At = 3000, Text = "L2" },
+            new CueDto { At = 4000, Text = "L3" },
+            new CueDto { At = 5000, Text = "L4" },
+        };
+        var s4 = DesktopLyricsWindow.ResolveLineSlots(cues5, 4, singleLine: false, fallbackTitle: "Track A");
+        Assert(s4.TopText == "L4" && s4.BottomText == "" && s4.ActiveSlot == DesktopLyricActiveSlot.Top,
+            $"even last line mismatch: {s4}");
+
+        // Seek forward (0 -> 3) & seek backward (3 -> 0) land directly on target parity without stale lines
+        var seekFwd = DesktopLyricsWindow.ResolveLineSlots(cues5, 3, singleLine: false, fallbackTitle: "Track A");
+        Assert(seekFwd.BottomText == "L3" && seekFwd.TopText == "L4" && seekFwd.ActiveSlot == DesktopLyricActiveSlot.Bottom,
+            $"seek forward mismatch: {seekFwd}");
+        var seekBack = DesktopLyricsWindow.ResolveLineSlots(cues5, 0, singleLine: false, fallbackTitle: "Track A");
+        Assert(seekBack.TopText == "L0" && seekBack.BottomText == "L1" && seekBack.ActiveSlot == DesktopLyricActiveSlot.Top,
+            $"seek backward mismatch: {seekBack}");
+
+        // Single-line mode keeps active line on Top and bottom always empty regardless of parity
+        var singleOdd = DesktopLyricsWindow.ResolveLineSlots(cues4, 1, singleLine: true, fallbackTitle: "Track A");
+        Assert(singleOdd.TopText == "L1" && singleOdd.BottomText == "" && singleOdd.ActiveSlot == DesktopLyricActiveSlot.Top,
+            $"single-line odd mismatch: {singleOdd}");
+
+        // Track switch / no lyrics clears opposite line completely
+        var noLyrics = DesktopLyricsWindow.ResolveLineSlots(Array.Empty<CueDto>(), -1, singleLine: false, fallbackTitle: "Track B");
+        Assert(noLyrics.TopText == "Track B" && noLyrics.BottomText == "" && noLyrics.ActiveSlot == DesktopLyricActiveSlot.Top,
+            $"no-lyrics mismatch: {noLyrics}");
     }
 }
