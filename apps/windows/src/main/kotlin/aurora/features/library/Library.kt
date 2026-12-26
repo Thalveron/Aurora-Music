@@ -109,7 +109,47 @@ enum class Backdrop(val label: String) { @SerialName("纯色") PLAIN("纯色"), 
 enum class HomeSection(val label: String) {
     @SerialName("随机推荐") RANDOM("随机推荐"),
     @SerialName("最近添加") RECENT("最近添加"), @SerialName("最近播放") PLAYED("最近播放"),
-    @SerialName("经常播放") FREQUENT("最常播放")
+    @SerialName("经常播放") FREQUENT("最常播放");
+
+    companion object {
+        fun parseKnownOrNull(raw: String): HomeSection? {
+            val clean = raw.trim()
+            if (clean.isEmpty()) return null
+            return when (clean) {
+                "随机推荐" -> RANDOM
+                "最近添加" -> RECENT
+                "最近播放" -> PLAYED
+                "经常播放", "最常播放" -> FREQUENT
+                else -> entries.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+            }
+        }
+    }
+}
+
+/**
+ * Resilient serializer for `Set<HomeSection>` that filters out unknown/retired enum tokens
+ * as strings during deserialization so schema evolution never triggers corrupt-session wipe.
+ */
+internal object SafeHomeSectionSetSerializer : kotlinx.serialization.KSerializer<Set<HomeSection>> {
+    private val delegate = kotlinx.serialization.builtins.SetSerializer(HomeSection.serializer())
+    override val descriptor: kotlinx.serialization.descriptors.SerialDescriptor = delegate.descriptor
+
+    override fun serialize(encoder: kotlinx.serialization.encoding.Encoder, value: Set<HomeSection>) {
+        delegate.serialize(encoder, value)
+    }
+
+    override fun deserialize(decoder: kotlinx.serialization.encoding.Decoder): Set<HomeSection> {
+        val jsonDecoder = decoder as? kotlinx.serialization.json.JsonDecoder
+            ?: return delegate.deserialize(decoder)
+        val element = jsonDecoder.decodeJsonElement()
+        val array = element as? kotlinx.serialization.json.JsonArray ?: return emptySet()
+        val out = LinkedHashSet<HomeSection>(array.size)
+        for (item in array) {
+            val raw = (item as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+            HomeSection.parseKnownOrNull(raw)?.let { out += it }
+        }
+        return out
+    }
 }
 
 /** Interface language. New locales use stable BCP-47 codes; the two legacy serial names
@@ -279,10 +319,13 @@ data class Session(val queue: List<Track> = emptyList(), val index: Int = 0, val
                    val playerLyricSung: Int = -1, val playerLyricUnsung: Int = -1,
                    val playerLyricFollowCover: Boolean = true, val overlayLyricFollowCover: Boolean = true,
                    val playerLyricStyle: String = "DEFAULT",
-                   val lyricServices: List<String> = emptyList(), val lyricSources: List<LyricSource> = emptyList(), val backgroundMode: Backdrop = Backdrop.BLUR,
+                   val lyricServices: List<String> = emptyList(), val lyricSources: List<LyricSource> = emptyList(),
+                   val coverSources: List<CoverSource> = emptyList(),
+                   val radioSources: List<RadioSource> = emptyList(),
+                   val backgroundMode: Backdrop = Backdrop.BLUR,
                    val backgroundUrl: String = "", val backgroundVideoUrl: String = "", val backgroundVideoFile: String = "", val downloadDir: String = "", val downloadQuality: String = "highest", val askDownloadQuality: Boolean = true, val playlistSync: List<SyncedPlaylist> = emptyList(), val checkActiveSec: Int = 3, val checkIdleSec: Int = 30, val checkTraySec: Int = 60,
                    val uploads: UploadSettings = UploadSettings(), val uploadLog: List<UploadLogEntry> = emptyList(),
-                   val hiddenPages: Set<String> = emptySet(), val navOrder: List<String> = emptyList(), val hiddenHome: Set<HomeSection> = emptySet(), val onlineArtwork: Boolean = true, val shortcuts: Map<String, String> = emptyMap(),
+                   val hiddenPages: Set<String> = emptySet(), val navOrder: List<String> = emptyList(), @Serializable(with = SafeHomeSectionSetSerializer::class) val hiddenHome: Set<HomeSection> = emptySet(), val onlineArtwork: Boolean = true, val shortcuts: Map<String, String> = emptyMap(),
                    val overlayX: Int = Int.MIN_VALUE, val overlayY: Int = Int.MIN_VALUE, val overlayWidth: Int = 720,
                    val overlayFontSize: Int = 30, val overlayLocked: Boolean = false,
                    val closeToTray: Boolean = true,
@@ -306,6 +349,8 @@ data class Session(val queue: List<Track> = emptyList(), val index: Int = 0, val
                    val globalCoverBackground: Boolean = false,
                    /** Configured together-server base URL (LAN or public, e.g. https://music.example.com/together). */
                    val togetherServerUrl: String = "",
+                   /** Optional explicit account key bound to togetherServerUrl for Subsonic auth isolation. */
+                   val togetherAccountKey: String = "",
                    /** When true, collapse duplicate quality versions of the same song into one row in lists/search. */
                    val mergeVersions: Boolean = false,
                    /** Preferred quality version when collapsing: highest | master | spatial | hires | lossless | lossy. */
@@ -314,8 +359,31 @@ data class Session(val queue: List<Track> = emptyList(), val index: Int = 0, val
                    val manualTrackVersions: Map<String, String> = emptyMap())
 
 @Serializable
-data class Account(val address: String, val user: String, val label: String = "", val enabled: Boolean = true, val protocol: String = "subsonic", val publicAddress: String = "", val serverType: String = "", val serverVersion: String = "", val apiVersion: String = "") {
+data class Account(
+    val address: String,
+    val user: String,
+    val label: String = "",
+    val enabled: Boolean = true,
+    val protocol: String = "subsonic",
+    val publicAddress: String = "",
+    val serverType: String = "",
+    val serverVersion: String = "",
+    val apiVersion: String = "",
+    /** Stable per-account unique server identifier isolating same-domain multi-account state/caches/DPAPI. */
+    val serverId: String = "",
+    /** Remote server identity (`Id` for Jellyfin/Emby, `machineIdentifier` for Plex) for H1 LAN verification. */
+    val remoteServerId: String = "",
+) {
     val key get() = "$address#$user"
+
+    val effectiveServerId: String
+        get() = ServerScopedId.deriveServerId(protocol, address, user, serverId)
+
+    val isLanEndpoint: Boolean
+        get() = runCatching {
+            val host = java.net.URI(address.trim()).host.orEmpty()
+            HttpClients.isPrivateHost(host)
+        }.getOrDefault(false)
 }
 
 class SessionFile(private val path: Path) {
@@ -326,31 +394,74 @@ class SessionFile(private val path: Path) {
         return path.resolveSibling("login-" + java.util.HexFormat.of().formatHex(key))
     }
 
-    fun rememberLogin(address: String, user: String, password: String?) {
-        val target = credentialPath(address, user)
-        if (password == null) {
+    private fun scopedCredentialPath(serverId: String): Path {
+        val key = java.security.MessageDigest.getInstance("SHA-256").digest("serverId\u0000$serverId".toByteArray(Charsets.UTF_8))
+        return path.resolveSibling("login-srv-" + java.util.HexFormat.of().formatHex(key))
+    }
+
+    private fun externalApiKeyPath(scope: String, sourceId: String): Path {
+        val key = java.security.MessageDigest.getInstance("SHA-256")
+            .digest("extkey\u0000${scope.lowercase()}\u0000${sourceId.trim()}".toByteArray(Charsets.UTF_8))
+        return path.resolveSibling("extkey-" + java.util.HexFormat.of().formatHex(key))
+    }
+
+    private fun writeDpapiBlobAtomic(target: Path, secret: String?) {
+        if (secret == null) {
             java.nio.file.Files.deleteIfExists(target)
             return
         }
-        val protected = com.sun.jna.platform.win32.Crypt32Util.cryptProtectData(password.toByteArray())
+        val protected = com.sun.jna.platform.win32.Crypt32Util.cryptProtectData(secret.toByteArray(Charsets.UTF_8))
         java.nio.file.Files.createDirectories(target.parent)
-        val temp = java.nio.file.Files.createTempFile(target.parent, "login-", ".tmp")
+        val temp = java.nio.file.Files.createTempFile(target.parent, "dpapi-", ".tmp")
         try {
             java.nio.file.Files.write(temp, protected)
-            java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            try {
+                java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(temp, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            }
         } finally {
             java.nio.file.Files.deleteIfExists(temp)
         }
     }
 
-    /** Raw secret (Jellyfin API key) for accounts that are not Subsonic.
-     *  fun restoredSecret(address: String, user: String): String? */
-    fun restoredSecret(address: String, user: String): String? {
-        val target = credentialPath(address, user)
+    private fun readDpapiBlob(target: Path): String? {
         if (!java.nio.file.Files.isRegularFile(target)) return null
         val bytes = com.sun.jna.platform.win32.Crypt32Util.cryptUnprotectData(java.nio.file.Files.readAllBytes(target))
         return try { bytes.toString(Charsets.UTF_8) } finally { bytes.fill(0) }
     }
+
+    /** Stores or removes an account secret scoped by `serverId` (same-domain multi-account isolated). */
+    fun rememberLoginForAccount(account: Account, secret: String?) {
+        writeDpapiBlobAtomic(scopedCredentialPath(account.effectiveServerId), secret)
+        if (secret == null) {
+            java.nio.file.Files.deleteIfExists(credentialPath(account.address, account.user))
+        }
+    }
+
+    /** Restores an account secret scoped by `serverId`, with seamless fallback to legacy address#user storage. */
+    fun restoredSecretForAccount(account: Account): String? {
+        readDpapiBlob(scopedCredentialPath(account.effectiveServerId))?.let { return it }
+        return readDpapiBlob(credentialPath(account.address, account.user))
+    }
+
+    /** Stores or deletes an optional DPAPI-encrypted API key for an external lyric/cover source. */
+    fun rememberExternalApiKey(scope: String, sourceId: String, apiKey: String?) {
+        val clean = apiKey?.trim()?.takeIf { it.isNotEmpty() }
+        writeDpapiBlobAtomic(externalApiKeyPath(scope, sourceId), clean)
+    }
+
+    /** Restores an optional DPAPI-encrypted API key for an external lyric/cover source. */
+    fun restoredExternalApiKey(scope: String, sourceId: String): String? =
+        readDpapiBlob(externalApiKeyPath(scope, sourceId))
+
+    fun rememberLogin(address: String, user: String, password: String?) {
+        writeDpapiBlobAtomic(credentialPath(address, user), password)
+    }
+
+    /** Raw secret (Jellyfin API key) for accounts that are not Subsonic. */
+    fun restoredSecret(address: String, user: String): String? =
+        readDpapiBlob(credentialPath(address, user))
 
     fun rememberUploadPassword(accountKey: String, password: String?) {
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(("upload\u0000" + accountKey).toByteArray())
@@ -453,7 +564,10 @@ class SessionFile(private val path: Path) {
         return clean
     }
     val showSignal:Path get()=path.resolveSibling("show.signal")
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
     fun read(): Session {
         // A truly fresh install starts with the light-blue classic theme; existing sessions
         // keep their stored appearance (or the historical light default when the field is absent).

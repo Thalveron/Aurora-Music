@@ -19,9 +19,8 @@ import aurora.features.playback.*
 /**
  * Jellyfin / Emby client. They share the same REST contract, so one adapter covers both.
  *
- * Auth: the API key travels as `Authorization: MediaBrowser Token="<key>"`. The media
- * stream also accepts `?api_key=` in the query, which matters because the audio engine
- * (VLC) cannot set custom headers.
+ * Auth: the API key travels strictly in HTTP request headers (`Authorization: MediaBrowser Token="<key>"`
+ * and `X-Emby-Token`), never in URL query parameters.
  */
 internal class Jellyfin(rawBase: String, tokenValue: String, sourceKey: String? = null) : MusicServer {
 
@@ -401,10 +400,26 @@ internal class Jellyfin(rawBase: String, tokenValue: String, sourceKey: String? 
         }
     }
 
-    /** Direct file stream: `static=true` tells the server not to transcode. */
-    override fun streamUrl(track: Track): String =
-        "$base/Audio/${encode(track.id)}/stream?static=true&api_key=${encode(token)}"
+    /**
+     * Resolves the real authenticated Jellyfin/Emby account `Name` or `Id` via `/Users/Me`
+     * (essential for Quick Connect and API Key logins so same-domain accounts never share `"jellyfin"`).
+     */
+    fun resolveAuthenticatedUser(fallbackHint: String = ""): String {
+        val meObj = runCatching { JsonDoc.obj(text("/Users/Me")) }.getOrNull()
+        val fromMe = meObj?.str("Name")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: meObj?.str("Id")?.trim()?.takeIf { it.isNotEmpty() }
+        if (!fromMe.isNullOrEmpty()) {
+            meObj?.str("Id")?.trim()?.takeIf { it.isNotEmpty() }?.let { cachedUserId = it }
+            return sanitizeUserIdentifier(fromMe)
+        }
+        val hint = fallbackHint.trim()
+        if (hint.isNotEmpty() && !hint.equals("jellyfin", ignoreCase = true) && !hint.equals("emby", ignoreCase = true)) {
+            return sanitizeUserIdentifier(hint)
+        }
+        return tokenFingerprintUser(token)
+    }
 
+    /** Direct file stream target (`static=true` disables transcoding; credentials stay in headers). */
     override fun streamTarget(track: Track): ServerStreamTarget = ServerStreamTarget(
         url = "$base/Audio/${encode(track.id)}/stream?static=true",
         headers = mapOf(
@@ -458,6 +473,15 @@ internal class Jellyfin(rawBase: String, tokenValue: String, sourceKey: String? 
 
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
     companion object {
+        internal fun sanitizeUserIdentifier(raw: String): String =
+            raw.trim().replace('#', '_').filterNot { it.isISOControl() }.take(120)
+
+        internal fun tokenFingerprintUser(token: String): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(token.trim().toByteArray(Charsets.UTF_8))
+            return "jf-" + java.util.HexFormat.of().formatHex(digest).take(12)
+        }
+
         /** True for a value that is already an API key (Jellyfin keys are 32 hex chars). */
         fun looksLikeApiKey(value: String): Boolean {
             val v = value.trim()
@@ -494,15 +518,12 @@ internal class Jellyfin(rawBase: String, tokenValue: String, sourceKey: String? 
         private fun authHeader() =
             "MediaBrowser Client=\"$AURORA_CLIENT_NAME\", Device=\"Windows\", DeviceId=\"aurora-windows\", Version=\"1.0.0\""
 
-        internal fun normalizedBase(base: String): String {
-            val input = base.trim().trimEnd('/')
-            val uri = URI(if ("://" in input) input else "https://$input")
-            require(!uri.host.isNullOrBlank() && uri.userInfo == null && uri.rawQuery == null && uri.fragment == null)
-            require(uri.scheme.equals("https", true) || (uri.scheme.equals("http", true) && isPrivateHost(uri.host))) {
-                tr("公网服务器必须使用 HTTPS", "Public servers require HTTPS")
-            }
-            return uri.toASCIIString()
-        }
+        internal fun normalizedBase(base: String): String =
+            HttpClients.validateServerBaseUrl(base)
+
+        /** Unauthenticated `/System/Info/Public` identity lookup (Android H1-grade LAN verification). */
+        internal fun fetchPublicServerId(base: String): String? =
+            ServerEndpointResolver.fetchJellyfinPublicServerId(base)
 
         /** Starts Quick Connect; no password is involved, the user approves the code on the server. */
         fun quickConnectInitiate(base: String): QuickConnect {

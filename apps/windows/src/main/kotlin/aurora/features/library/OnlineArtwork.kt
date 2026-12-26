@@ -1,60 +1,42 @@
 package aurora.features.library
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
-import kotlinx.serialization.json.*
-import java.net.URI
-import java.net.URLEncoder
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
-import java.time.Duration
-import java.util.HexFormat
-import kotlin.math.abs
 import aurora.core.app.*
 import aurora.core.i18n.*
 import aurora.core.logging.*
 import aurora.core.network.*
 import aurora.features.playback.*
 import aurora.features.servers.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.json.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.HexFormat
+import kotlin.math.abs
 
+/**
+ * Zero-builtin online cover art resolver.
+ *
+ * Security & neutrality invariants:
+ * - Zero built-in third-party artwork API URLs (no MusicBrainz, Cover Art Archive, or iTunes URLs).
+ * - Queries ONLY user-configured [CoverSource] entries in priority order via [CoverProviderAdapterRegistry].
+ * - Every metadata fetch and image fetch runs through [HttpClients.externalPublicClient]
+ *   (strict public HTTPS, [HttpClients.SafePublicDns] anti-DNS-rebinding, zero server credentials/cookies).
+ * - Validates `Content-Type: image/` and raster magic bytes ([isValidRasterImage]) before accepting images.
+ */
 internal object OnlineArtwork {
     private const val DISK_BUDGET = 96L * 1024 * 1024
-    private val http get() = sharedHttpNoRedirect
-    // MusicBrainz asks clients for a descriptive application/version and contact URL.
+    private const val MAX_META_BYTES = 1 * 1024 * 1024
+    private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
     private val userAgent: String by lazy {
         val version = runCatching { Updates.version }.getOrDefault("dev")
         "AuroraMusic/$version (+${Updates.PROJECT_URL})"
-    }
-
-    private fun isAllowedArtworkHost(host: String): Boolean {
-        val h = host.lowercase()
-        return h in setOf("musicbrainz.org", "coverartarchive.org", "archive.org", "itunes.apple.com") ||
-            h.endsWith(".archive.org") ||
-            h.endsWith(".mzstatic.com")
-    }
-
-    private fun bytes(address: URI, max: Int): ByteArray? {
-        var uri = address
-        repeat(4) {
-            require(uri.scheme == "https" && uri.userInfo == null && uri.host?.let(::isAllowedArtworkHost) == true) {
-                "不受支持的封面服务地址"
-            }
-            val req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(8)).header("User-Agent", userAgent).build()
-            val res = http.send(req, HttpResponse.BodyHandlers.ofInputStream())
-            res.body().use { input ->
-                when (res.statusCode()) {
-                    200 -> return input.readNBytes(max + 1).also { require(it.size <= max) { "封面响应过大" } }
-                    404 -> return null
-                    in 300..399 -> uri = uri.resolve(res.headers().firstValue("location").orElseThrow())
-                    else -> error("在线封面：HTTP ${res.statusCode()}")
-                }
-            }
-        }
-        error("封面服务重定向次数过多")
     }
 
     private val releaseUuidPattern = Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
@@ -75,6 +57,7 @@ internal object OnlineArtwork {
         return cParts.any { it in lParts }
     }
 
+    /** Pure parser helper for MusicBrainz recording JSON (no network / no hardcoded URLs). */
     fun release(json: String, lookup: LyricsLookup): String? {
         val recordings = Json.parseToJsonElement(json).jsonObject["recordings"]?.jsonArray.orEmpty()
         for (item in recordings) {
@@ -91,6 +74,7 @@ internal object OnlineArtwork {
         return null
     }
 
+    /** Pure parser helper extracting up to [maxCandidates] release MBIDs from MusicBrainz JSON. */
     internal fun releases(json: String, lookup: LyricsLookup, maxCandidates: Int = 3): List<String> {
         val recordings = runCatching {
             Json.parseToJsonElement(json).jsonObject["recordings"]?.jsonArray.orEmpty()
@@ -117,41 +101,13 @@ internal object OnlineArtwork {
         return found.toList()
     }
 
-    internal fun itunesArtworkUrl(json: String, lookup: LyricsLookup): String? {
-        val results = runCatching {
-            Json.parseToJsonElement(json).jsonObject["results"]?.jsonArray.orEmpty()
-        }.getOrDefault(emptyList())
-        val targetTitle = norm(lookup.title)
-        var bestUrl: String? = null
-        var bestScore = Int.MIN_VALUE
-        for (item in results) {
-            val obj = runCatching { item.jsonObject }.getOrNull() ?: continue
-            val title = obj["trackName"]?.jsonPrimitive?.content.orEmpty()
-            val artist = obj["artistName"]?.jsonPrimitive?.content.orEmpty()
-            val art100 = obj["artworkUrl100"]?.jsonPrimitive?.content.orEmpty()
-            if (art100.isBlank()) continue
-            val tNorm = norm(title)
-            if (tNorm != targetTitle) continue
-            if (!artistMatchesLoose(artist, lookup.artist)) continue
-            val ms = obj["trackTimeMillis"]?.jsonPrimitive?.longOrNull
-            if (lookup.seconds > 0 && ms != null && abs(ms - lookup.seconds * 1000) > 10_000) continue
-            var score = 100
-            if (norm(artist) == norm(lookup.artist)) score += 30
-            if (lookup.seconds > 0 && ms != null) {
-                score -= (abs(ms - lookup.seconds * 1000) / 1000.0).toInt()
-            }
-            val upgraded = art100
-                .replace("http://", "https://")
-                .replace(Regex("/\\d+x\\d+bb\\.(jpg|png|webp)", RegexOption.IGNORE_CASE), "/600x600bb.$1")
-            val parsed = runCatching { URI(upgraded) }.getOrNull() ?: continue
-            if (parsed.scheme != "https" || parsed.host?.let(::isAllowedArtworkHost) != true) continue
-            if (score > bestScore) {
-                bestScore = score
-                bestUrl = upgraded
-            }
-        }
-        return bestUrl
-    }
+    /** Pure parser helper delegating to [GenericJsonCoverAdapter] for generic JSON artwork metadata. */
+    internal fun parseMetadataArtworkUrl(json: String, lookup: LyricsLookup): String? =
+        GenericJsonCoverAdapter.parseImageUrl(
+            source = CoverSource("parse", "parse", "https://example.invalid", CoverSourceType.GENERIC_JSON),
+            body = json,
+            query = CoverQuery(lookup.title, lookup.artist, lookup.album, (lookup.seconds * 1000).toLong()),
+        )
 
     internal fun lookupFor(song: Track, duration: Long): LyricsLookup? {
         LyricsLookup.from(song, duration)?.let { return it }
@@ -161,37 +117,120 @@ internal object OnlineArtwork {
         return null
     }
 
-    /** Downloads a user supplied wallpaper image (plain http/https link, no credentials). */
-    internal fun wallpaper(url: String, max: Int = 16 * 1024 * 1024, allowLoopbackForTests: Boolean = false): ByteArray? {
+    internal fun normalizeCoverSourceUrl(raw: String): String =
+        HttpClients.validateExternalTemplateUrl(raw)
+
+    /**
+     * Fetches bytes from a validated public HTTPS URL using an unauthenticated [OkHttpClient]
+     * with [HttpClients.SafePublicDns] and manual SSRF-checked redirects (max 4 hops).
+     */
+    private fun fetchExternalBytes(
+        rawUrl: String,
+        maxBytes: Int,
+        expectImage: Boolean,
+        apiKeyHeader: String = "",
+        apiKeyValue: String? = null,
+        client: OkHttpClient = HttpClients.externalPublicClient(8L),
+        allowTestUrl: Boolean = false,
+    ): ByteArray? {
+        var currentUrl = if (allowTestUrl) rawUrl.trim() else HttpClients.validatePublicHttpsUrl(rawUrl, resolveDns = false).toString()
+        repeat(4) { hop ->
+            val reqBuilder = Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", userAgent)
+                .get()
+            if (expectImage) reqBuilder.header("Accept", "image/*")
+            if (hop == 0) {
+                val cleanHdr = apiKeyHeader.trim()
+                val cleanVal = apiKeyValue?.trim().orEmpty()
+                if (cleanHdr.isNotEmpty() && cleanVal.isNotEmpty() &&
+                    cleanHdr.none { it == '\r' || it == '\n' } &&
+                    cleanVal.none { it == '\r' || it == '\n' }
+                ) {
+                    reqBuilder.header(cleanHdr, cleanVal)
+                }
+            }
+            client.newCall(reqBuilder.build()).execute().use { res ->
+                when (res.code) {
+                    200 -> {
+                        val ct = res.header("Content-Type").orEmpty()
+                        val data = HttpClients.readBoundedBytes(res, maxBytes)
+                        if (expectImage) {
+                            val cleanCt = ct.substringBefore(';').trim().lowercase()
+                            if (cleanCt.isNotEmpty() && !cleanCt.startsWith("image/")) {
+                                return null
+                            }
+                            if (!isValidRasterImage(data, ct)) return null
+                        }
+                        return data
+                    }
+                    404 -> return null
+                    in 300..399 -> {
+                        val loc = res.header("Location")?.trim().orEmpty()
+                        if (loc.isEmpty()) return null
+                        val resolved = URI(currentUrl).resolve(loc).toASCIIString()
+                        currentUrl = if (allowTestUrl) resolved else HttpClients.validatePublicHttpsUrl(resolved, resolveDns = false).toString()
+                    }
+                    else -> error("HTTP ${res.code}")
+                }
+            }
+        }
+        error("Too many redirects")
+    }
+
+    /** Downloads a user-supplied wallpaper image (strict public HTTPS link, no credentials or private SSRF). */
+    internal fun wallpaper(
+        url: String,
+        max: Int = 16 * 1024 * 1024,
+        allowLoopbackForTests: Boolean = false,
+        client: OkHttpClient? = null,
+    ): ByteArray? {
         val raw = URI(url.trim())
         require(raw.scheme in setOf("http", "https") && raw.host != null && raw.userInfo == null) {
             tr("背景图链接必须是 http/https 图片直链", "The wallpaper URL must be a plain http(s) image link")
         }
-        if (!allowLoopbackForTests && raw.scheme.equals("http", ignoreCase = true) && !isPrivateHost(raw.host)) {
-            throw IllegalArgumentException(tr("公网背景图必须使用 HTTPS 链接", "Public wallpaper URLs must use HTTPS"))
+        val uri = if (allowLoopbackForTests) {
+            raw
+        } else {
+            require(raw.scheme.equals("https", ignoreCase = true)) {
+                tr("公网背景图必须使用 HTTPS 链接", "Public wallpaper URLs must use HTTPS")
+            }
+            publicContent(raw)
         }
-        val uri = if (allowLoopbackForTests) raw else publicContent(raw)
-        val request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build()
-        val response = http.send(request, HttpResponse.BodyHandlers.ofInputStream())
-        if (response.statusCode() != 200) error("HTTP ${response.statusCode()}")
-        val ct = response.headers().firstValue("Content-Type").orElse("")
-        return response.body().use { input ->
-            val data = input.readNBytes(max + 1)
-            require(data.size <= max) { tr("背景图过大（超过 16 MiB）", "Wallpaper is larger than 16 MiB") }
+        val activeClient = client ?: if (allowLoopbackForTests) {
+            HttpClients.externalClientForTests(okhttp3.Dns.SYSTEM, allowLoopbackHttp = true, timeoutSeconds = 20L)
+        } else {
+            HttpClients.externalPublicClient(20L)
+        }
+        val req = Request.Builder().url(uri.toASCIIString()).header("User-Agent", userAgent).get().build()
+        activeClient.newCall(req).execute().use { response ->
+            if (response.code != 200) error("HTTP ${response.code}")
+            val ct = response.header("Content-Type").orEmpty()
+            val data = HttpClients.readBoundedBytes(response, max)
             require(isValidRasterImage(data, ct)) { tr("背景图内容不是有效的图片格式", "Wallpaper response is not a valid raster image") }
-            data
+            return data
         }
     }
 
+    /**
+     * Queries user-configured [sources] in priority order to find online cover art.
+     * Returns null immediately if [sources] has no enabled entries (0 built-in URLs).
+     */
     suspend fun find(
         song: Track,
         duration: Long,
         cache: Path,
+        sources: List<CoverSource> = emptyList(),
+        apiKeyProvider: (String) -> String? = { null },
         bypassMissCache: Boolean = false,
+        client: OkHttpClient = HttpClients.externalPublicClient(8L),
+        allowTestUrl: Boolean = false,
     ): ByteArray? = runInterruptible(Dispatchers.IO) {
+        val enabled = sources.filter { it.enabled }
+        if (enabled.isEmpty()) return@runInterruptible null
         val lookup = lookupFor(song, duration) ?: return@runInterruptible null
-        val key = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(
-            "${song.id}:${song.fileBytes}:${song.modified}".toByteArray()))
+        val scopedIdentity = "${song.source}|${song.id}:${song.fileBytes}:${song.modified}"
+        val key = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(scopedIdentity.toByteArray(Charsets.UTF_8)))
         val stored = cache.resolve("$key.img")
         if (!bypassMissCache && Files.isRegularFile(stored)) return@runInterruptible Files.readAllBytes(stored)
         Files.createDirectories(cache)
@@ -202,14 +241,24 @@ internal object OnlineArtwork {
             return@runInterruptible null
         }
 
+        val query = CoverQuery(
+            title = lookup.title,
+            artist = lookup.artist,
+            album = lookup.album,
+            durationMs = duration.coerceAtLeast(0L),
+        )
         val safeId = key.take(12)
         var hadTransientError = false
 
         fun saveAndReturn(data: ByteArray): ByteArray {
-            val temp = Files.createTempFile(cache, key, ".part")
+            val temp = Files.createTempFile(cache, key, ".tmp")
             try {
                 Files.write(temp, data)
-                Files.move(temp, stored, StandardCopyOption.REPLACE_EXISTING)
+                try {
+                    Files.move(temp, stored, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(temp, stored, StandardCopyOption.REPLACE_EXISTING)
+                }
             } finally {
                 Files.deleteIfExists(temp)
             }
@@ -218,59 +267,111 @@ internal object OnlineArtwork {
             return data
         }
 
-        // 1. Primary: iTunes Search API (fast, reliable globally & CJK, 600x600 HTTPS artwork)
-        val itunesTerm = URLEncoder.encode("${lookup.title} ${lookup.artist}", Charsets.UTF_8)
-        val itunesBytes = try {
-            val response = bytes(URI("https://itunes.apple.com/search?term=$itunesTerm&entity=song&limit=8"), 1048576)
-            val artUrl = response?.let { itunesArtworkUrl(it.decodeToString(), lookup) }
-            if (artUrl != null) bytes(URI(artUrl), 4 * 1024 * 1024) else null
-        } catch (t: Throwable) {
-            hadTransientError = true
-            DiagLogger.warnThrottled(
-                "Cover.onlineArtwork",
-                "itunes|$safeId|${t.javaClass.simpleName}",
-                "OnlineArtwork iTunes lookup failed key=$safeId: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
-            )
-            null
-        }
-        if (itunesBytes != null && itunesBytes.isNotEmpty()) return@runInterruptible saveAndReturn(itunesBytes)
-
-        // 2. Fallback: MusicBrainz + Cover Art Archive (tries up to 3 candidate releases)
-        fun quoted(s: String) = s.replace("\\", "\\\\").replace("\"", "\\\"")
-        val q = URLEncoder.encode("recording:\"${quoted(lookup.title)}\" AND artist:\"${quoted(lookup.artist)}\"", Charsets.UTF_8)
-        val mbBytes = try {
-            val response = bytes(URI("https://musicbrainz.org/ws/2/recording/?fmt=json&limit=5&query=$q"), 1048576)
-            val releaseIds = response?.let { releases(it.decodeToString(), lookup, maxCandidates = 3) }.orEmpty()
-            var matched: ByteArray? = null
-            for (id in releaseIds) {
-                val candidate = bytes(URI("https://coverartarchive.org/release/$id/front-500"), 4 * 1024 * 1024)
-                if (candidate != null && candidate.isNotEmpty()) {
-                    matched = candidate
-                    break
-                }
+        for (source in enabled) {
+            val bytes = try {
+                val apiKey = if (source.apiKeyHeader.isNotBlank()) apiKeyProvider(source.id) else null
+                fetchFromSource(source, query, apiKey, client, allowTestUrl)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (t: Throwable) {
+                hadTransientError = true
+                DiagLogger.warnThrottled(
+                    "Cover.onlineArtwork",
+                    "${source.id}|$safeId|${t.javaClass.simpleName}",
+                    "OnlineArtwork source=${source.name} failed key=$safeId: ${t.javaClass.simpleName}",
+                )
+                null
             }
-            matched
-        } catch (t: Throwable) {
-            hadTransientError = true
-            DiagLogger.warnThrottled(
-                "Cover.onlineArtwork",
-                "mb|$safeId|${t.javaClass.simpleName}",
-                "OnlineArtwork MusicBrainz lookup failed key=$safeId: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
-            )
-            null
+            if (bytes != null && bytes.isNotEmpty()) {
+                return@runInterruptible saveAndReturn(bytes)
+            }
         }
-        if (mbBytes != null && mbBytes.isNotEmpty()) return@runInterruptible saveAndReturn(mbBytes)
 
-        // Only definitive misses (all sources returned clean 200/404 with no transient errors)
-        // are remembered for 24h so network outages never lock out future retries.
         if (!hadTransientError && !bypassMissCache) {
             runCatching { Files.write(last, byteArrayOf()) }
         }
         null
     }
 
+    internal fun fetchFromSource(
+        source: CoverSource,
+        query: CoverQuery,
+        apiKey: String? = null,
+        client: OkHttpClient = HttpClients.externalPublicClient(8L),
+        allowTestUrl: Boolean = false,
+    ): ByteArray? {
+        val adapter = CoverProviderAdapterRegistry.adapterFor(source.type)
+        val reqUrl = if (allowTestUrl) {
+            val expanded = source.url
+                .replace("{title}", ExternalTemplateExpander.encodeParam(query.title))
+                .replace("{artist}", ExternalTemplateExpander.encodeParam(query.artist))
+                .replace("{album}", ExternalTemplateExpander.encodeParam(query.album))
+                .replace("{duration}", ExternalTemplateExpander.encodeParam((query.durationMs / 1000L).toString()))
+            expanded
+        } else {
+            adapter.buildRequestUrl(source, query)
+        }
+        if (source.type == CoverSourceType.DIRECT_IMAGE) {
+            return fetchExternalBytes(
+                rawUrl = reqUrl,
+                maxBytes = MAX_IMAGE_BYTES,
+                expectImage = true,
+                apiKeyHeader = source.apiKeyHeader,
+                apiKeyValue = apiKey,
+                client = client,
+                allowTestUrl = allowTestUrl,
+            )
+        }
+        val metaBytes = fetchExternalBytes(
+            rawUrl = reqUrl,
+            maxBytes = MAX_META_BYTES,
+            expectImage = false,
+            apiKeyHeader = source.apiKeyHeader,
+            apiKeyValue = apiKey,
+            client = client,
+            allowTestUrl = allowTestUrl,
+        ) ?: return null
+        val imageUrl = adapter.parseImageUrl(source, metaBytes.decodeToString(), query) ?: return null
+        // Image fetch NEVER carries the metadata source's API key header and ALWAYS uses public HTTPS + SafePublicDns
+        return fetchExternalBytes(
+            rawUrl = imageUrl,
+            maxBytes = MAX_IMAGE_BYTES,
+            expectImage = true,
+            client = client,
+            allowTestUrl = allowTestUrl,
+        )
+    }
+
+    /** Connectivity test for one user-configured [CoverSource]. */
+    suspend fun testCoverSource(
+        source: CoverSource,
+        apiKey: String? = null,
+        client: OkHttpClient = HttpClients.externalPublicClient(8L),
+        allowTestUrl: Boolean = false,
+    ): String = runInterruptible(Dispatchers.IO) {
+        try {
+            if (!allowTestUrl) {
+                normalizeCoverSourceUrl(source.url)
+                if (source.secondaryUrl.isNotBlank()) {
+                    HttpClients.validatePublicHttpsUrl(source.secondaryUrl, resolveDns = false)
+                }
+            }
+            val sample = CoverQuery("Bohemian Rhapsody", "Queen", "A Night at the Opera", 355_000L)
+            val data = fetchFromSource(source.copy(enabled = true), sample, apiKey, client, allowTestUrl)
+            if (data != null && data.isNotEmpty()) {
+                tf("连接成功，获取到 %d KB 封面图像", "Connected; fetched %d KB cover image", (data.size / 1024).coerceAtLeast(1))
+            } else {
+                tr("连接成功，但样本未返回有效封面图片", "Connected, but sample returned no valid cover image")
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            tr("连接失败：", "Connection failed: ") + DiagLogger.redact(e.localizedMessage ?: e.javaClass.simpleName)
+        }
+    }
+
     private fun trimCache(cache: Path) {
-        runCatching {
+        try {
             val files = Files.list(cache).use { stream ->
                 stream.filter { it.fileName.toString().endsWith(".img") }.toList()
             }
@@ -282,6 +383,8 @@ internal object OnlineArtwork {
                     total -= runCatching { Files.size(file) }.getOrDefault(0L)
                     runCatching { Files.deleteIfExists(file) }
                 }
+        } catch (e: Exception) {
+            DiagLogger.warnThrottled("online-artwork-trim", "OnlineArtwork", "Trim cache failed: ${e.javaClass.simpleName}")
         }
     }
 }

@@ -46,25 +46,33 @@ internal fun BackendContext.handleLyricsCommand(cmd: String?, command: JsonObjec
     when (cmd) {
         "testLyricSource" -> {
             val req = number(command, "req") ?: 0
+            val id = text(command, "id").orEmpty()
+            val providedApiKey = text(command, "apiKey").orEmpty().trim()
+            val apiKeyHeader = text(command, "apiKeyHeader").orEmpty().trim()
             val source = runCatching {
                 LyricSource(
-                    id = text(command, "id").orEmpty(),
+                    id = id,
                     name = text(command, "name").orEmpty(),
                     url = text(command, "url").orEmpty(),
                     type = LyricSourceType.valueOf(text(command, "type") ?: "LRCLIB"),
                     enabled = true,
                     builtIn = false,
+                    apiKeyHeader = apiKeyHeader,
+                    hasApiKey = providedApiKey.isNotEmpty() || (id.isNotBlank() && desk.file.restoredExternalApiKey("lyric", id) != null),
                 )
             }.getOrNull()
-            Thread({
-                val message = if (source == null) "歌词源参数无效"
-                else kotlinx.coroutines.runBlocking { testLyricSource(source) }
+            ioScope.launch(Dispatchers.IO) {
+                val resolvedKey = providedApiKey.ifBlank {
+                    if (id.isNotBlank()) desk.file.restoredExternalApiKey("lyric", id) else null
+                }
+                val message = if (source == null) tr("歌词源参数无效", "Invalid lyric source parameters")
+                else testLyricSource(source, apiKey = resolvedKey)
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
                     put("message", message)
                 }.toString())
-            }, "aurora-test-lyric-source").apply { isDaemon = true; start() }
+            }
         }
         "lyricSourcesSet" -> {
             val req = number(command, "req") ?: 0
@@ -81,31 +89,49 @@ internal fun BackendContext.handleLyricsCommand(cmd: String?, command: JsonObjec
                     val rawUrl = obj["url"]?.jsonPrimitive?.content.orEmpty().trim()
                     if (id.isBlank() || rawUrl.isBlank()) return@mapNotNull null
                     val normalizedUrl = normalizeLyricSourceUrl(rawUrl)
+                    val apiKeyHeader = (obj["apiKeyHeader"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty().trim()
+                    val rawApiKey = (obj["apiKey"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+                    if (rawApiKey != null) {
+                        desk.file.rememberExternalApiKey("lyric", id, rawApiKey.takeIf { it.isNotBlank() })
+                    }
+                    val hasStoredKey = desk.file.restoredExternalApiKey("lyric", id) != null
                     LyricSource(
                         id = id,
                         name = obj["name"]?.jsonPrimitive?.content.orEmpty().trim(),
                         url = normalizedUrl,
                         type = LyricSourceType.valueOf(obj["type"]?.jsonPrimitive?.content ?: "LRCLIB"),
                         enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
-                        builtIn = obj["builtIn"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        builtIn = false,
+                        apiKeyHeader = apiKeyHeader,
+                        hasApiKey = hasStoredKey,
                     )
                 } catch (e: Exception) {
                     DiagLogger.warn("BackendLyrics.lyricSourcesSet", "Rejected invalid lyric source: ${e.message}")
                     null
                 }
             }
+            val keptIds = sources.mapTo(HashSet()) { it.id }
+            desk.session.lyricSources.filterNot { it.id in keptIds }.forEach { removed ->
+                runCatching { desk.file.rememberExternalApiKey("lyric", removed.id, null) }
+            }
             desk.updateSession { it.copy(lyricSources = sources) }
             send(settingsStateJson(req, desk.session))
         }
         "trackOnlineLyrics" -> {
-            val key = text(command, "key")
-            val current = requireNotNull(desk.track?.takeIf { it.key == key })
-            val enabled = requireNotNull(command["enabled"]?.jsonPrimitive?.booleanOrNull)
-            desk.update(desk.session.withTrackLyrics(current, enabled))
+            val req = number(command, "req") ?: 0
+            val key = text(command, "key").orEmpty()
+            val enabled = command["enabled"]?.jsonPrimitive?.booleanOrNull
+            val target = desk.track?.takeIf { key.isEmpty() || it.key == key } ?: findTrack(key)
+            if (target != null && enabled != null && target.supportsLyricsMatching) {
+                desk.update(desk.session.withTrackLyrics(target, enabled))
+            } else if (target == null) {
+                DiagLogger.diag("BackendLyrics.trackOnlineLyrics", "Skipped stale trackOnlineLyrics toggle")
+            }
+            val effective = enabled ?: (target != null && desk.session.prefersOnlineLyrics(target.key))
             send(buildJsonObject {
                 put("type", "trackOnlineLyrics")
-                put("req", number(command, "req") ?: 0)
-                put("enabled", enabled)
+                put("req", req)
+                put("enabled", effective)
             }.toString())
         }
         "lyrics" -> {
@@ -118,7 +144,9 @@ internal fun BackendContext.handleLyricsCommand(cmd: String?, command: JsonObjec
                 "online" -> true
                 else -> desk.session.prefersOnlineLyrics(key)
             }
-            val sources = if (preferred) desk.session.effectiveLyricSources() else emptyList()
+            val effectiveSources = desk.session.effectiveLyricSources()
+            val sources = if (mode == "server") emptyList() else effectiveSources
+            val apiKeyProvider: (String) -> String? = { id -> desk.file.restoredExternalApiKey("lyric", id) }
             val server = track?.let { desk.apiFor(it) as? Subsonic }
             val duration = track?.durationMs?.takeIf { it > 0 } ?: if (desk.track?.key == key) desk.length else 0L
             val jobKey = Triple("$key\u0000$mode", preferred, sources)
@@ -129,9 +157,8 @@ internal fun BackendContext.handleLyricsCommand(cmd: String?, command: JsonObjec
                         return@async LyricResult(guestCues, guestCues.isNotEmpty())
                     }
                     if (track.source.startsWith("plugin:")) {
-                        val effectiveSources = desk.session.effectiveLyricSources()
                         if (mode == "online") {
-                            val onlineCues = resolvePluginOnlineLyrics(track, duration, effectiveSources)
+                            val onlineCues = resolvePluginOnlineLyrics(track, duration, effectiveSources, apiKeyProvider)
                             return@async LyricResult(onlineCues, onlineCues.isNotEmpty())
                         }
                         val cached = plugins.findCachedTrack(track.key)
@@ -145,21 +172,29 @@ internal fun BackendContext.handleLyricsCommand(cmd: String?, command: JsonObjec
                         if (pluginCues.isNotEmpty()) {
                             return@async LyricResult(pluginCues, true)
                         }
-                        // Fallback to configured online lyric sources (both global online lyrics & per-track online lyrics)
                         if (mode != "server" || preferred) {
-                            val onlineFallback = resolvePluginOnlineLyrics(track, duration, effectiveSources)
+                            val onlineFallback = resolvePluginOnlineLyrics(track, duration, effectiveSources, apiKeyProvider)
                             return@async LyricResult(onlineFallback, onlineFallback.isNotEmpty())
                         }
                         return@async LyricResult(emptyList(), false)
                     }
                     if (track.streamUrl.isNotEmpty()) return@async LyricResult(emptyList(), false)
                     if (mode == "online") {
-                        val found = withTimeoutOrNull(20000L) { onlineLyrics(track, duration, sources) }.orEmpty()
+                        val found = withTimeoutOrNull(20000L) {
+                            onlineLyrics(track, duration, sources, apiKeyProvider = apiKeyProvider)
+                        }.orEmpty()
                         return@async LyricResult(found, found.isNotEmpty())
                     }
-                    resolveTrackLyrics(preferred, {
-                        withTimeoutOrNull(20000L) { onlineLyrics(track, duration, sources) }.orEmpty()
-                    }) {
+                    val hasExternalFallback = mode != "server" && sources.any { it.enabled }
+                    resolveTrackLyrics(
+                        preferOnline = preferred,
+                        online = {
+                            withTimeoutOrNull(20000L) {
+                                onlineLyrics(track, duration, sources, apiKeyProvider = apiKeyProvider)
+                            }.orEmpty()
+                        },
+                        fallbackToOnlineWhenMissing = hasExternalFallback,
+                    ) {
                         when {
                             track.source.isEmpty() -> localExtras(track).first
                             server == null -> emptyList()
@@ -212,10 +247,11 @@ private suspend fun resolvePluginOnlineLyrics(
     track: Track,
     durationMs: Long,
     sources: List<LyricSource>,
+    apiKeyProvider: (String) -> String? = { null },
 ): List<Cue> {
     if (sources.isEmpty()) return emptyList()
     val direct = withTimeoutOrNull(14000L) {
-        onlineLyrics(track, durationMs, sources)
+        onlineLyrics(track, durationMs, sources, apiKeyProvider = apiKeyProvider)
     }.orEmpty()
     if (direct.isNotEmpty()) return direct
 
@@ -227,7 +263,7 @@ private suspend fun resolvePluginOnlineLyrics(
         album = "",
     )
     return withTimeoutOrNull(14000L) {
-        onlineLyrics(cleanedTrack, durationMs, sources)
+        onlineLyrics(cleanedTrack, durationMs, sources, apiKeyProvider = apiKeyProvider)
     }.orEmpty()
 }
 

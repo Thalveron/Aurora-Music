@@ -8,8 +8,10 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Storage.Pickers;
 using Windows.UI;
 using AuroraWinUI.Core;
+using AuroraWinUI.Features.Settings;
 using AuroraWinUI.Features.Shell;
 
 namespace AuroraWinUI.Features.Library;
@@ -36,6 +38,8 @@ public sealed partial class RadioView : UserControl
     private readonly HashSet<string> _savedPodcastIds = new(StringComparer.OrdinalIgnoreCase);
     private IReadOnlyList<RadioStationDto> _stations = Array.Empty<RadioStationDto>();
     private IReadOnlyList<PodcastShowDto> _podcasts = Array.Empty<PodcastShowDto>();
+    private IReadOnlyList<RadioSourceDto> _radioSources = Array.Empty<RadioSourceDto>();
+    private bool _radioSourcesLoaded;
     private PodcastShowDto? _openShow;
     private const int RadioGridBatchSize = 36;
     private const int EpisodeBatchSize = 60;
@@ -83,6 +87,8 @@ public sealed partial class RadioView : UserControl
         MineTab.Content = LocalizationService.Get("My radio");
         SearchBox.PlaceholderText = LocalizationService.Get("Search radio or podcasts");
         RefreshButton.RefreshLocalization();
+        SourcesButtonText.Text = LocalizationService.IsChinese ? "电台源 / 导入" : "Sources / Import";
+        ToolTipService.SetToolTip(SourcesButton, LocalizationService.IsChinese ? "管理公网 HTTPS 电台源或导入本地 M3U/PLS/JSON 列表" : "Manage HTTPS radio sources or import local M3U/PLS/JSON files");
         AddButtonText.Text = LocalizationService.Get("Add radio station");
         ToolTipService.SetToolTip(AddButton, LocalizationService.Get("Add radio station"));
         ApplyChromeSurfaces();
@@ -114,6 +120,8 @@ public sealed partial class RadioView : UserControl
             : new SolidColorBrush(Color.FromArgb(34, 16, 37, 72));
         SegmentedBar.Background = pillBg;
         SegmentedBar.BorderBrush = pillBorder;
+        SourcesButton.Background = pillBg;
+        SourcesButton.BorderBrush = pillBorder;
         AddButton.Background = pillBg;
         AddButton.BorderBrush = pillBorder;
 
@@ -322,8 +330,13 @@ public sealed partial class RadioView : UserControl
             }
             else
             {
-                var payload = await _backend.RequestRadioDiscoverAsync(_category, SearchBox.Text.Trim());
+                var sourcesTask = _backend.RequestRadioSourcesAsync();
+                var discoverTask = _backend.RequestRadioDiscoverAsync(_category, SearchBox.Text.Trim());
+                await Task.WhenAll(sourcesTask, discoverTask);
                 if (generation != _loadGeneration) return;
+                _radioSources = await sourcesTask;
+                _radioSourcesLoaded = true;
+                var payload = await discoverTask;
                 _stations = payload.Stations;
                 _podcasts = payload.Podcasts;
             }
@@ -402,15 +415,97 @@ public sealed partial class RadioView : UserControl
         _appendMoreEpisodesAction = null;
         ResultsPanel.Children.Clear();
         _responsiveGrids.Clear();
+
+        var showSourcesGuide = _radioSourcesLoaded && _radioSources.Count == 0 && _stations.Count == 0;
+        if (showSourcesGuide)
+        {
+            ResultsPanel.Children.Add(BuildNoRadioSourcesGuideCard());
+        }
+
         AddSectionGrid(LocalizationService.Get("Live radio"),
             _stations.Select<RadioStationDto, Func<UIElement>>(station => () => BuildLiveStationCard(station, removable: false)).ToList(),
             horizontalSpacing: 12, verticalSpacing: 12, minCardWidth: 280, minCols: 1, maxCols: 4, isPodcast: false);
         AddSectionGrid(LocalizationService.Get("Podcasts"),
             _podcasts.Select<PodcastShowDto, Func<UIElement>>(show => () => BuildPodcastCard(show)).ToList(),
             horizontalSpacing: 14, verticalSpacing: 14, minCardWidth: 162, minCols: 2, maxCols: 7, isPodcast: true);
-        var empty = _stations.Count == 0 && _podcasts.Count == 0;
+        var empty = !showSourcesGuide && _stations.Count == 0 && _podcasts.Count == 0;
         EmptyText.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
         if (empty) EmptyText.Text = LocalizationService.Get("No radio content found");
+    }
+
+    private Border BuildNoRadioSourcesGuideCard()
+    {
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(14),
+            Background = CardSurfaceBrush(),
+            BorderBrush = CardBorderBrush(),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(20, 18, 20, 18),
+            Margin = new Thickness(0, 4, 0, 8),
+        };
+        var stack = new StackPanel { Spacing = 10 };
+        var titleRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        titleRow.Children.Add(new FontIcon
+        {
+            Glyph = "\uE774",
+            FontSize = 16,
+            Foreground = (Brush)Application.Current.Resources["AccentBrush"],
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.IsChinese ? "尚未配置在线电台目录源" : "No online radio sources configured",
+            FontSize = 15,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+        });
+        stack.Children.Add(titleRow);
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.IsChinese
+                ? "Aurora Music 默认不内置任何第三方电台源。请添加公网 HTTPS 电台目录源（支持 Radio Browser API、JSON 清单、M3U/M3U8、PLS），或导入本地播放列表文件以发现与收听网络电台。"
+                : "Aurora Music ships with zero built-in third-party radio directories. Add a public HTTPS radio source (Radio Browser API, JSON list, M3U/M3U8, or PLS) or import a local playlist file to discover live stations.",
+            FontSize = 12.5,
+            Foreground = (Brush)Application.Current.Resources["MutedBrush"],
+            TextWrapping = TextWrapping.Wrap,
+        });
+
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 4, 0, 0) };
+        var manageBtn = new Button
+        {
+            Content = LocalizationService.IsChinese ? "添加 / 管理电台源" : "Manage radio sources",
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 6, 14, 6),
+            Background = (Brush)Application.Current.Resources["AccentBrush"],
+            Foreground = (Brush)Application.Current.Resources["OnAccentBrush"],
+            BorderThickness = new Thickness(0),
+        };
+        manageBtn.Click += async (_, _) => await ShowRadioSourcesDialogAsync();
+
+        var importBtn = new Button
+        {
+            Content = LocalizationService.IsChinese ? "导入本地播放列表 (.m3u/.pls/.json)" : "Import local playlist (.m3u/.pls/.json)",
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 6, 14, 6),
+        };
+        importBtn.Click += async (_, _) => await ImportLocalRadioFileAsync();
+
+        var addSingleBtn = new Button
+        {
+            Content = LocalizationService.IsChinese ? "手动添加单台" : "Add station manually",
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 6, 14, 6),
+        };
+        addSingleBtn.Click += async (_, _) => await ShowAddStationDialogAsync();
+
+        actions.Children.Add(manageBtn);
+        actions.Children.Add(importBtn);
+        actions.Children.Add(addSingleBtn);
+        stack.Children.Add(actions);
+        card.Child = stack;
+        return card;
     }
 
     private void RenderMine()
@@ -1138,37 +1233,462 @@ public sealed partial class RadioView : UserControl
         catch (Exception ex) { AppLogger.Error("RadioView.Refresh_Click", "Radio refresh failed", ex); }
     }
 
+    private async void Sources_Click(object sender, RoutedEventArgs e)
+    {
+        try { await ShowRadioSourcesDialogAsync(); }
+        catch (Exception ex) { AppLogger.Error("RadioView.Sources_Click", "Radio sources dialog failed", ex); }
+    }
+
     private async void Add_Click(object sender, RoutedEventArgs e)
     {
-        if (_backend is null) return;
-        var name = new TextBox { Header = LocalizationService.Get("Station name"), PlaceholderText = "例如：城市爵士", CornerRadius = new CornerRadius(8) };
-        var url = new TextBox { Header = LocalizationService.Get("Stream URL (HTTP/HTTPS)"), PlaceholderText = "https://…", CornerRadius = new CornerRadius(8) };
-        var artwork = new TextBox { Header = LocalizationService.IsChinese ? "封面地址（可选）" : "Cover URL (optional)", PlaceholderText = "https://…", CornerRadius = new CornerRadius(8) };
-        var panel = new StackPanel { Width = 360, Spacing = 10 };
+        try { await ShowAddStationDialogAsync(); }
+        catch (Exception ex) { AppLogger.Error("RadioView.Add_Click", "Add station dialog failed", ex); }
+    }
+
+    private async Task ShowAddStationDialogAsync()
+    {
+        if (_backend is null || XamlRoot is null) return;
+        var name = new TextBox
+        {
+            Header = LocalizationService.Get("Station name"),
+            PlaceholderText = LocalizationService.IsChinese ? "例如：城市爵士" : "e.g. City Jazz",
+            CornerRadius = new CornerRadius(8),
+        };
+        var url = new TextBox
+        {
+            Header = LocalizationService.IsChinese ? "直播流地址 (HTTPS)" : "Stream URL (HTTPS)",
+            PlaceholderText = "https://radio.example.com/live.mp3",
+            CornerRadius = new CornerRadius(8),
+        };
+        var artwork = new TextBox
+        {
+            Header = LocalizationService.IsChinese ? "封面地址（可选，HTTPS）" : "Cover URL (optional, HTTPS)",
+            PlaceholderText = "https://radio.example.com/cover.jpg",
+            CornerRadius = new CornerRadius(8),
+        };
+        var statusText = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)Application.Current.Resources["DangerBrush"],
+            Visibility = Visibility.Collapsed,
+        };
+        var panel = new StackPanel { Width = 380, Spacing = 10 };
         panel.Children.Add(name);
         panel.Children.Add(url);
         panel.Children.Add(artwork);
-        var dialog = new ContentDialog
+        panel.Children.Add(statusText);
+
+        var added = false;
+        var dialog = ThemedDialogs.ApplyTheme(new ContentDialog
         {
             Title = LocalizationService.Get("Add radio station"),
             Content = panel,
             PrimaryButtonText = LocalizationService.Get("Save"),
             CloseButtonText = LocalizationService.Get("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
+        }, XamlRoot);
+
+        dialog.PrimaryButtonClick += async (_, args) =>
+        {
+            var stationName = name.Text.Trim();
+            var streamUrl = url.Text.Trim();
+            if (string.IsNullOrWhiteSpace(stationName) || string.IsNullOrWhiteSpace(streamUrl))
+            {
+                args.Cancel = true;
+                statusText.Text = LocalizationService.IsChinese
+                    ? "请填写电台名称与公网 HTTPS 直播流地址"
+                    : "Please enter both station name and public HTTPS stream URL";
+                statusText.Visibility = Visibility.Visible;
+                return;
+            }
+            var deferral = args.GetDeferral();
+            try
+            {
+                await _backend.AddRadioStationAsync(stationName, streamUrl, artwork.Text.Trim());
+                added = true;
+            }
+            catch (Exception ex)
+            {
+                args.Cancel = true;
+                statusText.Text = ex.Message;
+                statusText.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                deferral.Complete();
+            }
         };
-        if (await ThemedDialogs.ShowSafeAsync(dialog, XamlRoot, context: "RadioView.AddStation") != ContentDialogResult.Primary) return;
-        if (string.IsNullOrWhiteSpace(name.Text) || string.IsNullOrWhiteSpace(url.Text)) return;
+
+        await ThemedDialogs.ShowSafeAsync(dialog, XamlRoot, applyTheme: false, context: "RadioView.AddStation");
+        if (!added) return;
+        _cache.Remove("mine");
+        _mine = true;
+        _openShow = null;
+        UpdateTabStyles();
+        CategoryScroll.Visibility = Visibility.Collapsed;
+        PrepareLoad();
+        await LoadAsync(true);
+        _ = ShowToastAsync(LocalizationService.IsChinese ? $"已添加电台「{name.Text.Trim()}」" : $"Added {name.Text.Trim()}");
+    }
+
+    private async Task ImportLocalRadioFileAsync()
+    {
+        if (_backend is null) return;
+        var mainWin = Aurora.WinUI.App.Main;
+        if (mainWin is null) return;
         try
         {
-            await _backend.AddRadioStationAsync(name.Text.Trim(), url.Text.Trim(), artwork.Text.Trim());
+            var picker = new FileOpenPicker();
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(mainWin));
+            picker.FileTypeFilter.Add(".m3u");
+            picker.FileTypeFilter.Add(".m3u8");
+            picker.FileTypeFilter.Add(".pls");
+            picker.FileTypeFilter.Add(".json");
+            var file = await picker.PickSingleFileAsync();
+            if (file is null || string.IsNullOrWhiteSpace(file.Path)) return;
+
+            var payload = await _backend.ImportRadioFileAsync(file.Path);
             _cache.Remove("mine");
+            _mine = true;
+            _openShow = null;
+            UpdateTabStyles();
+            CategoryScroll.Visibility = Visibility.Collapsed;
             PrepareLoad();
             await LoadAsync(true);
-            _ = ShowToastAsync(LocalizationService.IsChinese ? $"已添加电台「{name.Text.Trim()}」" : $"Added {name.Text.Trim()}");
+            _ = ShowToastAsync(LocalizationService.IsChinese
+                ? $"已导入 {payload.ImportedCount} 个电台到「我的电台」"
+                : $"Imported {payload.ImportedCount} station(s) to My radio");
         }
         catch (Exception ex)
         {
-            _ = ShowToastAsync((LocalizationService.IsChinese ? "添加失败：" : "Add failed: ") + ex.Message);
+            AppLogger.Warn("RadioView.ImportLocalRadioFileAsync", ex.Message, ex);
+            _ = ShowToastAsync((LocalizationService.IsChinese ? "导入失败：" : "Import failed: ") + ex.Message);
+        }
+    }
+
+    private async Task ShowRadioSourcesDialogAsync()
+    {
+        if (_backend is null || XamlRoot is null) return;
+        try
+        {
+            _radioSources = await _backend.RequestRadioSourcesAsync();
+            _radioSourcesLoaded = true;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Warn("RadioView.LoadSources", ex.Message);
+        }
+
+        var sourcesChanged = false;
+        var listHost = new StackPanel { Spacing = 6 };
+        var statusText = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+        };
+
+        void RebuildSourcesList()
+        {
+            listHost.Children.Clear();
+            if (_radioSources.Count == 0)
+            {
+                listHost.Children.Add(new TextBlock
+                {
+                    Text = LocalizationService.IsChinese
+                        ? "当前未配置在线电台源。可在下方添加公网 HTTPS 电台源或导入本地文件。"
+                        : "No online radio sources configured yet. Add an HTTPS source below or import a local file.",
+                    FontSize = 12,
+                    Foreground = (Brush)Application.Current.Resources["MutedBrush"],
+                    TextWrapping = TextWrapping.Wrap,
+                });
+                return;
+            }
+            foreach (var src in _radioSources)
+            {
+                var captured = src;
+                var itemCard = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Background = CardSurfaceBrush(),
+                    BorderBrush = CardBorderBrush(),
+                    BorderThickness = new Thickness(1),
+                };
+                var row = new Grid { ColumnSpacing = 8 };
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var meta = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+                meta.Children.Add(new TextBlock
+                {
+                    Text = $"{captured.Name} ({captured.Type})",
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    MaxLines = 1,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                meta.Children.Add(new TextBlock
+                {
+                    Text = captured.Url,
+                    FontSize = 11,
+                    Foreground = (Brush)Application.Current.Resources["MutedBrush"],
+                    MaxLines = 1,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                row.Children.Add(meta);
+
+                var btns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+                var toggle = new ToggleSwitch
+                {
+                    IsOn = captured.Enabled,
+                    OnContent = "",
+                    OffContent = "",
+                    MinWidth = 0,
+                };
+                toggle.Toggled += async (_, _) =>
+                {
+                    if (_backend is null) return;
+                    try
+                    {
+                        _radioSources = await _backend.ToggleRadioSourceAsync(captured.Id, toggle.IsOn);
+                        sourcesChanged = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        statusText.Text = ex.Message;
+                        statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+                        statusText.Visibility = Visibility.Visible;
+                    }
+                };
+                btns.Children.Add(toggle);
+
+                var testBtn = new Button
+                {
+                    Content = new FontIcon { Glyph = "\uE9D9", FontSize = 12 },
+                    Padding = new Thickness(7, 6, 7, 6),
+                    CornerRadius = new CornerRadius(6),
+                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                };
+                ThemedDialogs.SetToolTip(testBtn, LocalizationService.IsChinese ? "测试连接" : "Test source");
+                testBtn.Click += async (_, _) =>
+                {
+                    if (_backend is null) return;
+                    testBtn.IsEnabled = false;
+                    statusText.Text = LocalizationService.IsChinese ? "正在测试电台源…" : "Testing radio source…";
+                    statusText.Foreground = (Brush)Application.Current.Resources["MutedBrush"];
+                    statusText.Visibility = Visibility.Visible;
+                    try
+                    {
+                        var (ok, msg) = await _backend.TestRadioSourceAsync(captured.Name, captured.Url, captured.Type);
+                        statusText.Text = $"{captured.Name}: {msg}";
+                        statusText.Foreground = (Brush)Application.Current.Resources[ok ? "OkBrush" : "DangerBrush"];
+                    }
+                    catch (Exception ex)
+                    {
+                        statusText.Text = ex.Message;
+                        statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+                    }
+                    finally
+                    {
+                        testBtn.IsEnabled = true;
+                    }
+                };
+                btns.Children.Add(testBtn);
+
+                var delBtn = new Button
+                {
+                    Content = new FontIcon { Glyph = "\uE74D", FontSize = 12 },
+                    Padding = new Thickness(7, 6, 7, 6),
+                    CornerRadius = new CornerRadius(6),
+                    Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+                    BorderThickness = new Thickness(0),
+                    Foreground = (Brush)Application.Current.Resources["DangerBrush"],
+                };
+                ThemedDialogs.SetToolTip(delBtn, LocalizationService.IsChinese ? "移除电台源" : "Remove source");
+                delBtn.Click += async (_, _) =>
+                {
+                    if (_backend is null) return;
+                    try
+                    {
+                        _radioSources = await _backend.RemoveRadioSourceAsync(captured.Id);
+                        sourcesChanged = true;
+                        RebuildSourcesList();
+                    }
+                    catch (Exception ex)
+                    {
+                        statusText.Text = ex.Message;
+                        statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+                        statusText.Visibility = Visibility.Visible;
+                    }
+                };
+                btns.Children.Add(delBtn);
+
+                Grid.SetColumn(btns, 1);
+                row.Children.Add(btns);
+                itemCard.Child = row;
+                listHost.Children.Add(itemCard);
+            }
+        }
+
+        RebuildSourcesList();
+
+        var nameBox = new TextBox
+        {
+            PlaceholderText = LocalizationService.IsChinese ? "电台源名称（如：自建电台目录）" : "Radio source name",
+            CornerRadius = new CornerRadius(8),
+        };
+        var typeCombo = ThemedDialogs.ThemeCombo(new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch });
+        foreach (var (label, val) in new[]
+                 {
+                     (LocalizationService.IsChinese ? "Radio Browser 兼容 API" : "Radio Browser API", "RADIO_BROWSER_API"),
+                     (LocalizationService.IsChinese ? "JSON 电台清单" : "JSON Station List", "JSON_LIST"),
+                     (LocalizationService.IsChinese ? "M3U / M3U8 播放列表" : "M3U / M3U8 Playlist", "M3U_PLAYLIST"),
+                     (LocalizationService.IsChinese ? "PLS 播放列表" : "PLS Playlist", "PLS_PLAYLIST"),
+                 })
+        {
+            typeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = val });
+        }
+        typeCombo.SelectedIndex = 0;
+
+        var urlBox = new TextBox
+        {
+            PlaceholderText = "https://radio.example.com",
+            CornerRadius = new CornerRadius(8),
+        };
+
+        var actionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var testDraftBtn = new Button
+        {
+            Content = LocalizationService.IsChinese ? "测试地址" : "Test URL",
+            CornerRadius = new CornerRadius(8),
+        };
+        testDraftBtn.Click += async (_, _) =>
+        {
+            if (_backend is null) return;
+            testDraftBtn.IsEnabled = false;
+            statusText.Text = LocalizationService.IsChinese ? "正在测试连接…" : "Testing connection…";
+            statusText.Foreground = (Brush)Application.Current.Resources["MutedBrush"];
+            statusText.Visibility = Visibility.Visible;
+            try
+            {
+                var selType = (typeCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "RADIO_BROWSER_API";
+                var (ok, msg) = await _backend.TestRadioSourceAsync(nameBox.Text.Trim(), urlBox.Text.Trim(), selType);
+                statusText.Text = msg;
+                statusText.Foreground = (Brush)Application.Current.Resources[ok ? "OkBrush" : "DangerBrush"];
+            }
+            catch (Exception ex)
+            {
+                statusText.Text = ex.Message;
+                statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+            }
+            finally
+            {
+                testDraftBtn.IsEnabled = true;
+            }
+        };
+
+        var addSrcBtn = new Button
+        {
+            Content = LocalizationService.IsChinese ? "添加电台源" : "Add source",
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)Application.Current.Resources["AccentBrush"],
+            Foreground = (Brush)Application.Current.Resources["OnAccentBrush"],
+            BorderThickness = new Thickness(0),
+        };
+        addSrcBtn.Click += async (_, _) =>
+        {
+            if (_backend is null) return;
+            addSrcBtn.IsEnabled = false;
+            try
+            {
+                var selType = (typeCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "RADIO_BROWSER_API";
+                _radioSources = await _backend.AddRadioSourceAsync(nameBox.Text.Trim(), urlBox.Text.Trim(), selType);
+                sourcesChanged = true;
+                nameBox.Text = "";
+                urlBox.Text = "";
+                statusText.Text = LocalizationService.IsChinese ? "已添加电台源" : "Radio source added";
+                statusText.Foreground = (Brush)Application.Current.Resources["OkBrush"];
+                statusText.Visibility = Visibility.Visible;
+                RebuildSourcesList();
+            }
+            catch (Exception ex)
+            {
+                statusText.Text = ex.Message;
+                statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+                statusText.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                addSrcBtn.IsEnabled = true;
+            }
+        };
+
+        ContentDialog? activeDialog = null;
+        var importFileBtn = new Button
+        {
+            Content = LocalizationService.IsChinese ? "导入本地文件…" : "Import file…",
+            CornerRadius = new CornerRadius(8),
+        };
+        var triggerImportAfterClose = false;
+        importFileBtn.Click += (_, _) =>
+        {
+            triggerImportAfterClose = true;
+            activeDialog?.Hide();
+        };
+
+        actionRow.Children.Add(addSrcBtn);
+        actionRow.Children.Add(testDraftBtn);
+        actionRow.Children.Add(importFileBtn);
+
+        var rootPanel = new StackPanel { Width = 440, Spacing = 10 };
+        rootPanel.Children.Add(new ScrollViewer
+        {
+            MaxHeight = 200,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = listHost,
+        });
+        rootPanel.Children.Add(new Border
+        {
+            Height = 1,
+            Background = (Brush)Application.Current.Resources["HairlineBrush"],
+            Opacity = 0.35,
+            Margin = new Thickness(0, 2, 0, 2),
+        });
+        rootPanel.Children.Add(new TextBlock
+        {
+            Text = LocalizationService.IsChinese ? "添加公网 HTTPS 电台目录源" : "Add public HTTPS radio source",
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+        });
+        rootPanel.Children.Add(nameBox);
+        rootPanel.Children.Add(typeCombo);
+        rootPanel.Children.Add(urlBox);
+        rootPanel.Children.Add(actionRow);
+        rootPanel.Children.Add(statusText);
+
+        activeDialog = ThemedDialogs.ApplyTheme(new ContentDialog
+        {
+            Title = LocalizationService.IsChinese ? "电台源管理与播放列表导入" : "Radio Sources & Playlist Import",
+            Content = rootPanel,
+            CloseButtonText = LocalizationService.IsChinese ? "完成" : "Done",
+        }, XamlRoot);
+
+        await ThemedDialogs.ShowSafeAsync(activeDialog, XamlRoot, applyTheme: false, context: "RadioView.Sources");
+
+        if (triggerImportAfterClose)
+        {
+            await ImportLocalRadioFileAsync();
+            return;
+        }
+        if (sourcesChanged)
+        {
+            _cache.Clear();
+            _openShow = null;
+            PrepareLoad();
+            await LoadAsync(true);
         }
     }
 }

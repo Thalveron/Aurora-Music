@@ -30,8 +30,8 @@ class OnlineLyricsTest {
 
     @Test fun sendsOnlyTrackMetadataAndNeverLooksUpStationsOrPaths() {
         val remote = track.copy(source = "https://private.example#user", coverId = "private cover")
-        val uri = assertNotNull(LyricsLookup.from(remote, 100250)).uri()
-        assertEquals("https://lrclib.net/api/get", uri.toString().substringBefore('?'))
+        val uri = assertNotNull(LyricsLookup.from(remote, 100250)).uri("https://lyrics.example.com")
+        assertEquals("https://lyrics.example.com/api/get", uri.toString().substringBefore('?'))
         assertEquals(listOf("track_name=Play & Sing", "artist_name=A-B", "duration=100.25"),
             uri.rawQuery.split('&').map { URLDecoder.decode(it, Charsets.UTF_8) })
         assertNull(LyricsLookup.from(track, 0))

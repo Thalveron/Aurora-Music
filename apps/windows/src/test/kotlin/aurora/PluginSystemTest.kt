@@ -862,11 +862,14 @@ class PluginSystemTest {
 
     @Test
     fun crossPlatformLxFallbackAndLooseUrlValidationWork() = runBlocking {
-        // Loose URL with CJK + spaces (like Kugou lyrics search) should be safely encoded instead of throwing
+        // Loose HTTPS URL with CJK + spaces (like Kugou lyrics search) should be safely encoded instead of throwing
         val validated = PluginSecurity.validateUrl(
-            "http://example.com/search?keyword=北京没有你 (温柔戏腔)&hash=ABC123",
+            "https://example.com/search?keyword=北京没有你 (温柔戏腔)&hash=ABC123",
         )
         assertTrue(validated.toString().contains("%20"))
+        assertFailsWith<SecurityException>("Cleartext HTTP plugin URLs must be rejected by default") {
+            PluginSecurity.validateUrl("http://example.com/search?keyword=test")
+        }
 
         val tempDir = Files.createTempDirectory("aurora-cross-platform-lx").toFile()
         val (server, baseUrl) = startMockServer { base ->

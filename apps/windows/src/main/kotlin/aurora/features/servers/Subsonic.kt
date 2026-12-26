@@ -79,16 +79,8 @@ private val mimeExtensions = mapOf("audio/mpeg" to "mp3", "audio/mp4" to "m4a", 
     "audio/ogg" to "ogg", "application/ogg" to "ogg", "audio/flac" to "flac", "audio/x-flac" to "flac",
     "audio/wav" to "wav", "audio/x-wav" to "wav", "audio/aac" to "aac", "audio/opus" to "opus")
 
-/** True for loopback and RFC1918 style addresses, the only places plain http is accepted. */
-internal fun isPrivateHost(host: String): Boolean {
-    val name = host.lowercase().trim('[', ']')
-    if (name == "localhost" || name == "::1") return true
-    val parts = name.split('.')
-    if (parts.size != 4 || parts.any { p -> p.toIntOrNull()?.let { it in 0..255 } != true }) return false
-    val a = parts[0].toInt()
-    val b = parts[1].toInt()
-    return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b in 16..31) || (a == 169 && b == 254)
-}
+/** True for loopback and RFC1918 literal addresses, the only places plain http is accepted. */
+internal fun isPrivateHost(host: String): Boolean = HttpClients.isPrivateHost(host)
 
 /** True for loopback, RFC1918, and local mDNS/LAN hostnames that external friends cannot reach. */
 internal fun isPrivateOrLocalHost(host: String): Boolean {
@@ -233,16 +225,9 @@ internal fun auroraClientName(
 internal val AURORA_CLIENT_NAME: String = auroraClientName()
 
 class Subsonic(address: String, val user: String, private val password: String, sourceKey: String? = null) : MusicServer {
-    val base = URI(address.trim().trimEnd('/')).also {
-        require(it.scheme in setOf("https","http") && it.host != null && it.userInfo == null &&
-                it.query == null && it.fragment == null) { tr("请输入不含账号、查询参数的 HTTP(S) 服务器地址", "Enter an HTTP(S) server address without credentials or query parameters") }
+    val base = HttpClients.validateServerBaseUrl(address).also {
         require(user.isNotBlank() && password.isNotEmpty()) { tr("请输入用户名和密码", "Enter a username and password") }
-        // Plain http would expose the login token on the wire, so it is only allowed on the
-        // local machine or a private network address, where there is no route to the internet.
-        require(it.scheme == "https" || isPrivateHost(it.host)) {
-            tr("出于安全考虑，公网服务器必须使用 https；仅本机或局域网地址允许 http", "For security, public servers must use https; http is only allowed for local or LAN addresses")
-        }
-    }.toASCIIString()
+    }
     override val source: String = sourceKey ?: "$base#${encode(user)}"
     private val client get() = sharedHttpNoRedirect
     private val random = SecureRandom()
@@ -872,7 +857,10 @@ class Subsonic(address: String, val user: String, private val password: String, 
     internal fun deleteRadio(id: String) { call("deleteInternetRadioStation", "id" to id) }
     internal fun radioTrack(item: ServerItem): Track {
         require(item.kind == ServerKind.RADIO)
-        return Track("radio:${item.id}", item.name, tr("网络电台", "Online radio"), source = source, streamUrl = httpRadioUrl(item.streamUrl))
+        val basic = httpRadioUrl(item.streamUrl)
+        val allowPrivateLan = isPrivateHost(runCatching { URI(base).host.orEmpty() }.getOrDefault(""))
+        val validated = HttpClients.validateRadioStreamUrl(basic, allowPrivateLan = allowPrivateLan).toString()
+        return Track("radio:${item.id}", item.name, tr("网络电台", "Online radio"), source = source, streamUrl = validated)
     }
     private fun requireSong(track: Track) {
         require(track.source == source && track.streamUrl.isEmpty()) { tr("请先连接这首歌所属的服务器和账号；电台不支持此操作", "Connect the server and account that own this track first; radio does not support this action") }
@@ -887,7 +875,8 @@ class Subsonic(address: String, val user: String, private val password: String, 
         require(normalized.matches(Regex("[a-z0-9]{1,12}"))) { tr("无效的转码格式", "Invalid transcode format") }
         return uri("stream", "id" to track.id, "maxBitRate" to "$bitrate", "format" to normalized).toASCIIString()
     }
-    override fun streamUrl(track: Track): String = stream(track, 0, "raw")
+    override fun streamTarget(track: Track): ServerStreamTarget =
+        ServerStreamTarget(stream(track, 0, "raw"))
 
     internal fun downloadUrl(track: Track): String {
         requireSong(track)
@@ -1073,8 +1062,9 @@ class Subsonic(address: String, val user: String, private val password: String, 
      */
     internal fun inlineLyrics(track: Track, cache: Path): List<Cue> {
         requireSong(track)
+        val scopedKey = ServerScopedId.scopedLyricCacheKey(source, track)
         val key = java.util.HexFormat.of().formatHex(
-            MessageDigest.getInstance("SHA-256").digest("v2:${track.source}:${track.id}:${track.album}:${track.title}".toByteArray()))
+            MessageDigest.getInstance("SHA-256").digest("v3:$scopedKey".toByteArray(Charsets.UTF_8)))
         val stored = cache.resolve("lyrics-$key.lrc")
         if (Files.isRegularFile(stored)) {
             val cached = parseLrc(decodeText(Files.readAllBytes(stored)))
@@ -1110,7 +1100,22 @@ class Subsonic(address: String, val user: String, private val password: String, 
             if (text.isEmpty()) return emptyList()
             val cues = parseLrc(text)
             if (cues.any { it.text.isNotBlank() && !looksGarbled(it.text) }) {
-                runCatching { Files.createDirectories(cache); Files.writeString(stored, text) }
+                try {
+                    Files.createDirectories(cache)
+                    val tmpLrc = Files.createTempFile(cache, "lyrics-", ".tmp")
+                    try {
+                        Files.writeString(tmpLrc, text)
+                        try {
+                            Files.move(tmpLrc, stored, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                            Files.move(tmpLrc, stored, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                        }
+                    } finally {
+                        Files.deleteIfExists(tmpLrc)
+                    }
+                } catch (e: Exception) {
+                    DiagLogger.warn("Subsonic.inlineLyrics", "Failed persisting inline lyrics cache: ${e.javaClass.simpleName}")
+                }
             }
             cues
         }

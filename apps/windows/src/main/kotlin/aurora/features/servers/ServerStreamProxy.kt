@@ -30,7 +30,7 @@ import aurora.features.library.*
  * Credentials are carried in [headers] (e.g. `Authorization`, `X-Emby-Token`, `X-Plex-Token`)
  * whenever supported by the server protocol so long-lived tokens never appear in stream URLs.
  */
-internal data class ServerStreamTarget(
+data class ServerStreamTarget(
     val url: String,
     val headers: Map<String, String> = emptyMap(),
 )
@@ -103,6 +103,9 @@ internal class ServerStreamProxy(
         internal fun validateTargetUri(rawUrl: String): URI {
             val trimmed = rawUrl.trim()
             require(trimmed.isNotEmpty()) { tr("流媒体地址为空", "Stream URL is empty") }
+            require(!HttpClients.hasRawUserInfoOrNonCanonicalHost(trimmed)) {
+                tr("无效的服务器流地址", "Invalid server stream URL")
+            }
             val uri = URI(trimmed)
             val scheme = uri.scheme?.lowercase().orEmpty()
             val host = uri.host?.trim().orEmpty()
@@ -289,7 +292,11 @@ internal class ServerStreamProxy(
         var headersSent = false
         try {
             val remote = exchange.remoteAddress?.address
-            if (remote != null && !remote.isLoopbackAddress) {
+            val activePort = server?.address?.port ?: port
+            val hostHeader = exchange.requestHeaders.getFirst("Host")?.trim().orEmpty()
+            if ((remote != null && !remote.isLoopbackAddress) ||
+                !hostHeader.equals("127.0.0.1:$activePort", ignoreCase = true)
+            ) {
                 exchange.sendResponseHeaders(403, -1)
                 headersSent = true
                 exchange.close()

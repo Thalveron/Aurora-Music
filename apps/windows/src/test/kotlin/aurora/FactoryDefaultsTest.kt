@@ -9,7 +9,9 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import aurora.core.network.*
 import aurora.features.library.*
+import aurora.features.playback.*
 import aurora.features.settings.*
 
 class FactoryDefaultsTest {
@@ -94,6 +96,9 @@ class FactoryDefaultsTest {
 
     @Test fun restoreKeepsAccountsLibraryFavouritesAndPlaylistsOnly() {
         val track = Track("/private/library/song.flac", "Song")
+        val lyricSrc = LyricSource("ls-1", "My LRCLIB", "https://lyrics.example.com", LyricSourceType.LRCLIB)
+        val coverSrc = CoverSource("cs-1", "My Covers", "https://covers.example.com/api", CoverSourceType.GENERIC_JSON)
+        val radioSrc = RadioSource("rs-1", "My Radio Dir", "https://radio.example.com", RadioSourceType.RADIO_BROWSER_API)
         val current = Session(
             accounts = listOf(Account("https://private.example", "listener")),
             library = listOf(track),
@@ -101,6 +106,9 @@ class FactoryDefaultsTest {
             favorites = listOf(track),
             playlists = mapOf(" favourites " to listOf(track)),
             stations = listOf(Track("radio", "Radio", streamUrl = "https://radio.example")),
+            lyricSources = listOf(lyricSrc),
+            coverSources = listOf(coverSrc),
+            radioSources = listOf(radioSrc),
             history = listOf(track),
             counts = mapOf(track.key to 9),
             queue = listOf(track),
@@ -117,6 +125,9 @@ class FactoryDefaultsTest {
         assertEquals(current.favorites, restored.favorites)
         assertEquals(current.playlists, restored.playlists)
         assertEquals(current.stations, restored.stations)
+        assertEquals(current.lyricSources, restored.lyricSources)
+        assertEquals(current.coverSources, restored.coverSources)
+        assertEquals(current.radioSources, restored.radioSources)
         assertTrue(restored.history.isEmpty())
         assertTrue(restored.counts.isEmpty())
         assertTrue(restored.queue.isEmpty())
@@ -128,7 +139,7 @@ class FactoryDefaultsTest {
 
     @Test fun corruptSessionIsBackedUpBeforeFallbackCanOverwriteIt() {
         val path = temp.root.resolve("session.json").toPath()
-        Files.writeString(path, """{"volume":1,"appearance":"NOT_A_REAL_VALUE"}""")
+        Files.writeString(path, """{"volume":1,"appearance":[corrupt-json""")
         kotlin.test.assertFailsWith<Exception> { SessionFile(path).read() }
         val backups = Files.list(path.parent).use { stream ->
             stream.filter { it.fileName.toString().startsWith("session.json.corrupt-") }.toList()

@@ -118,6 +118,40 @@ internal class TogetherRemoteClient(
         return desk.connections.values.firstOrNull()
     }
 
+    private fun resolveAuthorizedSubsonic(targetTogetherUrl: String): Subsonic? {
+        val configured = configuredServerUrl()
+        if (configured.isEmpty()) return null
+        val explicitKey = desk.session.togetherAccountKey.trim()
+        val candidates = ArrayList<Pair<Subsonic, Account?>>()
+        if (explicitKey.isNotEmpty()) {
+            val sub = desk.connections[explicitKey]
+            val acct = desk.session.accounts.firstOrNull { it.key == explicitKey }
+            if (sub != null) candidates += sub to acct
+        }
+        desk.server?.let { primary ->
+            val acct = desk.session.accounts.firstOrNull { it.key == primary.source }
+            if (candidates.none { it.first === primary }) candidates += primary to acct
+        }
+        for ((key, sub) in desk.connections) {
+            if (candidates.none { it.first === sub }) {
+                val acct = desk.session.accounts.firstOrNull { it.key == key || it.key == sub.source }
+                candidates += sub to acct
+            }
+        }
+        return candidates.firstOrNull { (sub, acct) ->
+            val bound = explicitKey.isNotEmpty() && (acct?.key == explicitKey || sub.source == explicitKey)
+            canAttachSubsonicAuth(
+                targetTogetherUrl = targetTogetherUrl,
+                configuredTogetherUrl = configured,
+                subBaseUrl = sub.base,
+                accountAddress = acct?.address.orEmpty(),
+                accountPublicAddress = acct?.publicAddress.orEmpty(),
+                explicitAccountBound = bound,
+                expectedRemoteServerId = acct?.remoteServerId.orEmpty(),
+            )
+        }?.first
+    }
+
     fun testServer(rawUrl: String): JsonObject {
         val clean = normalizeBaseUrl(rawUrl.ifBlank { configuredServerUrl() })
         if (clean.isEmpty()) {
@@ -197,9 +231,17 @@ internal class TogetherRemoteClient(
             errorText = tr("请先在右上角「自建房间服务」中配置服务地址", "Configure the room server address first")
             return
         }
-        val sub = activeSubsonic()
-        if (sub == null) {
+        val anySub = activeSubsonic()
+        if (anySub == null) {
             errorText = tr("仅登录同服务器账号可创建公网房间", "Sign in to a music server to create a public room")
+            return
+        }
+        val sub = resolveAuthorizedSubsonic(base)
+        if (sub == null) {
+            errorText = tr(
+                "出于安全考虑，房间服务地址必须使用 HTTPS（或通过校验的内网 IP，严禁 http://*.local）且与当前 Subsonic/Navidrome 服务器同源",
+                "For security, the room server URL must use HTTPS (or verified LAN IP, never http://*.local) and share the same origin as your Subsonic/Navidrome server",
+            )
             return
         }
         busyFlag = true
@@ -325,15 +367,13 @@ internal class TogetherRemoteClient(
                     sub?.user ?: tr("游客", "Guest")
                 }
             }
-            val configuredBase = configuredServerUrl()
-            val canSendAuth = sub != null && configuredBase.isNotEmpty() &&
-                base.trimEnd('/').equals(configuredBase.trimEnd('/'), ignoreCase = true)
+            val authSub = resolveAuthorizedSubsonic(base)
             val body = buildJsonObject {
                 if (parsed.inviteToken.isNotEmpty()) put("inviteToken", parsed.inviteToken)
                 else put("inviteCode", parsed.inviteCode)
                 put("nickname", effectiveNick)
-                if (canSendAuth) {
-                    val auth = sub!!.authPayload()
+                if (authSub != null) {
+                    val auth = authSub.authPayload()
                     put("auth", buildJsonObject {
                         put("username", auth.username)
                         put("token", auth.token)
@@ -1386,8 +1426,81 @@ internal class TogetherRemoteClient(
         require(scheme in setOf("http", "https") && host.isNotEmpty() && uri.userInfo == null) {
             tr("服务地址必须是有效的 HTTP(S) 地址且不含账号信息", "Server address must be a valid HTTP(S) URL without credentials")
         }
-        require(scheme == "https" || isPrivateHost(host) || host.endsWith(".local", ignoreCase = true)) {
-            tr("公网服务器必须使用 HTTPS", "Public servers require HTTPS")
+        require(scheme == "https" || isPrivateHost(host)) {
+            tr("公网服务器必须使用 HTTPS（不允许明文 http://*.local）", "Public servers require HTTPS (cleartext http://*.local is not allowed)")
+        }
+    }
+
+    companion object {
+        private fun portOf(uri: URI): Int = when {
+            uri.port > 0 -> uri.port
+            uri.scheme.equals("https", ignoreCase = true) -> 443
+            uri.scheme.equals("http", ignoreCase = true) -> 80
+            else -> -1
+        }
+
+        private fun sameOrigin(a: URI, b: URI): Boolean =
+            a.scheme.equals(b.scheme, ignoreCase = true) &&
+                a.host.equals(b.host, ignoreCase = true) &&
+                portOf(a) == portOf(b)
+
+        /**
+         * SEC-03 gate: determines whether Subsonic `authPayload()` (`u`/`t`/`s`) may be sent to
+         * [targetTogetherUrl].
+         * - Strictly forbids cleartext mDNS `.local` hosts (and any non-canonical or cleartext non-private host).
+         * - Requires [targetTogetherUrl] to match [configuredTogetherUrl].
+         * - Requires same-origin with [subBaseUrl] / [accountAddress] / [accountPublicAddress]
+         *   (or [explicitAccountBound] == true).
+         * - Requires `https://`, OR cleartext `http://` to a literal private IP that passes H1
+         *   LAN identity verification via [lanIdentityVerifier].
+         */
+        internal fun canAttachSubsonicAuth(
+            targetTogetherUrl: String,
+            configuredTogetherUrl: String,
+            subBaseUrl: String,
+            accountAddress: String = "",
+            accountPublicAddress: String = "",
+            explicitAccountBound: Boolean = false,
+            expectedRemoteServerId: String = "",
+            lanIdentityVerifier: (lanUrl: String, expectedId: String) -> Boolean = { url, exp ->
+                ServerEndpointResolver.verifyLanIdentityForProtocol("subsonic", url, exp, hasPublicFallback = false)
+            },
+        ): Boolean {
+            val cleanTarget = targetTogetherUrl.trim().trimEnd('/')
+            val cleanConfigured = configuredTogetherUrl.trim().trimEnd('/')
+            if (cleanTarget.isEmpty() || cleanConfigured.isEmpty()) return false
+            if (!cleanTarget.equals(cleanConfigured, ignoreCase = true)) return false
+            if (cleanTarget.any { it.isISOControl() } || HttpClients.hasRawUserInfoOrNonCanonicalHost(cleanTarget)) {
+                return false
+            }
+            val targetUri = runCatching { URI(cleanTarget) }.getOrNull() ?: return false
+            val scheme = targetUri.scheme?.lowercase().orEmpty()
+            val host = targetUri.host?.trim()?.lowercase()?.trim('[', ']').orEmpty()
+            if (scheme !in setOf("https", "http") || host.isEmpty() || targetUri.userInfo != null) return false
+
+            // Strictly block cleartext http://*.local (mDNS spoofing) and any non-private cleartext host
+            if (scheme == "http") {
+                if (host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".home") || host.endsWith(".internal")) {
+                    return false
+                }
+                if (!HttpClients.isPrivateHost(host)) return false
+            }
+
+            val candidateOrigins = listOf(subBaseUrl, accountAddress, accountPublicAddress)
+                .map { it.trim().trimEnd('/') }
+                .filter { it.isNotEmpty() }
+                .mapNotNull { runCatching { URI(it) }.getOrNull() }
+            if (candidateOrigins.isEmpty()) return false
+
+            val originMatched = explicitAccountBound || candidateOrigins.any { sameOrigin(targetUri, it) }
+            if (!originMatched) return false
+
+            if (scheme == "https") {
+                return true
+            }
+            // Cleartext private IP requires H1 LAN verification on the target/Subsonic LAN base
+            val lanCheckBase = if (ServerEndpointResolver.isCleartextHttpUrl(subBaseUrl)) subBaseUrl else cleanTarget
+            return lanIdentityVerifier(lanCheckBase, expectedRemoteServerId)
         }
     }
 }

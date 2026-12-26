@@ -97,14 +97,11 @@ internal interface MusicServer {
     /** Protocol version, type and which features the UI may offer. */
     fun capabilities(): Capabilities
 
-    /** Direct, non-transcoded stream URL for one track. */
-    fun streamUrl(track: Track): String
-
     /**
-     * Authenticated upstream stream target (URL + optional HTTP headers) for local loopback proxying
-     * and offline caching, avoiding long-lived tokens in URL query parameters where the protocol allows.
+     * Authenticated upstream stream target (URL + optional HTTP headers) for local loopback proxying,
+     * offline caching, and downloads, avoiding long-lived tokens in URL query parameters where the protocol allows.
      */
-    fun streamTarget(track: Track): ServerStreamTarget = ServerStreamTarget(streamUrl(track))
+    fun streamTarget(track: Track): ServerStreamTarget
 
     /** Cover bytes for this server's track, or null when the server has no artwork endpoint. */
     fun cover(track: Track, size: Int): ByteArray? = null

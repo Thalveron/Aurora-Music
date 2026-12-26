@@ -1,11 +1,16 @@
 package aurora.features.plugins
 
 import aurora.core.logging.DiagLogger
+import aurora.core.network.HttpClients
+import kotlinx.coroutines.CancellationException
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import aurora.features.library.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -18,12 +23,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStream
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -61,12 +61,12 @@ internal class PluginManager(
     private val lxMusicAdapter = LxMusicAdapter()
     val streamProxy = PluginStreamProxy()
 
-    private val httpClient: HttpClient by lazy {
-        HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(12))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build()
-    }
+    private val httpClient: OkHttpClient
+        get() = if (PluginSecurity.allowLoopbackForTests) {
+            HttpClients.externalClientForTests(dns = okhttp3.Dns.SYSTEM, allowLoopbackHttp = true, timeoutSeconds = 12L)
+        } else {
+            HttpClients.externalPublicClient(12L)
+        }
 
     @Volatile
     private var store: PluginStoreData = loadStore()
@@ -250,52 +250,88 @@ internal class PluginManager(
 
     private suspend fun fetchUrlText(rawUrl: String): String = withContext(Dispatchers.IO) {
         var currentUri = PluginSecurity.validateDownloadUrl(rawUrl)
-        var response: HttpResponse<InputStream>? = null
+        var finalBytes: ByteArray? = null
+        val client = httpClient
         for (hop in 0..5) {
-            val request = HttpRequest.newBuilder(currentUri)
-                .timeout(Duration.ofMillis(PluginSecurity.DEFAULT_TIMEOUT_MS))
+            val request = Request.Builder()
+                .url(currentUri.toASCIIString())
                 .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AuroraMusic/1.0")
-                .GET()
+                .get()
                 .build()
-            val candidate = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream())
-            val status = candidate.statusCode()
-            if (status in setOf(301, 302, 303, 307, 308)) {
-                val location = candidate.headers().firstValue("location").orElse("")
-                try {
-                    candidate.body().close()
-                } catch (closeEx: Exception) {
-                    DiagLogger.warnThrottled("plugin-redirect-close", "PluginManager", "Close redirect body failed", closeEx)
+            client.newCall(request).execute().use { candidate ->
+                val status = candidate.code
+                if (status in setOf(301, 302, 303, 307, 308)) {
+                    val location = candidate.header("Location").orEmpty()
+                    if (location.isBlank() || hop == 5) {
+                        throw IllegalStateException("Redirect failed (HTTP $status) while fetching ${PluginSecurity.redact(rawUrl)}")
+                    }
+                    currentUri = PluginSecurity.validateDownloadUrl(currentUri.resolve(location).toString())
+                    return@use
                 }
-                if (location.isBlank() || hop == 5) {
-                    throw IllegalStateException("Redirect failed (HTTP $status) while fetching ${PluginSecurity.redact(rawUrl)}")
+                if (status !in 200..299) {
+                    throw IllegalStateException("HTTP $status while fetching ${PluginSecurity.redact(rawUrl)}")
                 }
-                currentUri = PluginSecurity.validateDownloadUrl(currentUri.resolve(location).toString())
-                continue
+                finalBytes = HttpClients.readBoundedBytes(candidate, PluginSecurity.MAX_SCRIPT_BYTES)
             }
-            response = candidate
-            break
+            if (finalBytes != null) break
         }
-        val finalResponse = response ?: throw IllegalStateException("No HTTP response while fetching ${PluginSecurity.redact(rawUrl)}")
-        if (finalResponse.statusCode() !in 200..299) {
-            runCatching { finalResponse.body().close() }
-            throw IllegalStateException("HTTP ${finalResponse.statusCode()} while fetching ${PluginSecurity.redact(rawUrl)}")
-        }
-        val bytes = finalResponse.body().use { input ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                total += n
-                if (total > PluginSecurity.MAX_SCRIPT_BYTES) {
-                    throw SecurityException("Remote plugin file exceeds 2 MiB limit")
-                }
-                out.write(buf, 0, n)
-            }
-            out.toByteArray()
-        }
+        val bytes = finalBytes ?: throw IllegalStateException("No HTTP response while fetching ${PluginSecurity.redact(rawUrl)}")
         PluginSecurity.decodeUtf8Safe(bytes)
+    }
+
+    /**
+     * Checks local script validity via [PluginSourceAdapterRegistry] and optionally verifies remote
+     * HTTPS reachability when `srcUrl` is configured.
+     */
+    suspend fun testPluginAvailability(pluginId: String): PluginAvailabilityResult = withContext(Dispatchers.IO) {
+        val plugin = getPlugin(pluginId)
+            ?: return@withContext PluginAvailabilityResult(
+                available = false,
+                protocol = PluginProtocol.UNKNOWN,
+                detail = "Plugin not found",
+            )
+        val started = System.currentTimeMillis()
+        val script = try {
+            readScript(plugin)
+        } catch (e: Exception) {
+            return@withContext PluginAvailabilityResult(
+                available = false,
+                protocol = plugin.protocol,
+                detail = PluginSecurity.redact(e.message ?: "Script missing"),
+            )
+        }
+        val localCheck = PluginSourceAdapterRegistry.validateScriptAvailability(script, plugin)
+        if (!localCheck.available || plugin.srcUrl.isBlank()) {
+            return@withContext localCheck.copy(latencyMs = (System.currentTimeMillis() - started).coerceAtLeast(1L))
+        }
+        try {
+            val uri = PluginSecurity.validateDownloadUrl(plugin.srcUrl)
+            val req = Request.Builder()
+                .url(uri.toASCIIString())
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AuroraMusic/1.0")
+                .head()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                val ok = resp.code in 200..399 || resp.code == 405
+                PluginAvailabilityResult(
+                    available = ok,
+                    protocol = plugin.protocol,
+                    detail = if (ok) "HTTP ${resp.code} · ${localCheck.detail}" else "Remote HTTP ${resp.code}",
+                    latencyMs = (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                    remoteChecked = true,
+                )
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            PluginAvailabilityResult(
+                available = false,
+                protocol = plugin.protocol,
+                detail = PluginSecurity.redact(e.message ?: e.javaClass.simpleName),
+                latencyMs = (System.currentTimeMillis() - started).coerceAtLeast(1L),
+                remoteChecked = true,
+            )
+        }
     }
 
     private fun sanitizeBackupUrl(raw: String): String {
@@ -391,18 +427,12 @@ internal class PluginManager(
         require(file.length() <= maxBytes) { "File exceeds size limit: ${file.name}" }
         val content = withContext(Dispatchers.IO) { file.readText(StandardCharsets.UTF_8) }
         val looksJson = file.extension.equals("json", ignoreCase = true) ||
+            PluginSourceAdapterRegistry.allAdapters().any { it.canHandleSubscription(content) } ||
             PluginSubscriptionManager.looksLikeSubscriptionJson(content)
         if (looksJson) {
             return importJsonBackupOrManifest(content, sourceHint = file.nameWithoutExtension)
         }
-        val detected = PluginProtocolDetector.detect(content)
-        val inspection = when (detected) {
-            PluginProtocol.MUSICFREE -> musicFreeAdapter.inspect(content, file.name)
-            PluginProtocol.LX_MUSIC -> lxMusicAdapter.inspect(content, file.name)
-            PluginProtocol.UNKNOWN -> runCatching { musicFreeAdapter.inspect(content, file.name) }.getOrNull()
-                ?: runCatching { lxMusicAdapter.inspect(content, file.name) }.getOrNull()
-                ?: throw IllegalArgumentException("Unrecognized plugin protocol; expected MusicFree or LX Music .js script")
-        }
+        val inspection = inspectScriptUnified(content, fallbackName = file.name, sourceUrl = "")
         val effectiveSrcUrl = inspection.srcUrl
         val existing = store.plugins.firstOrNull { p ->
             (effectiveSrcUrl.isNotBlank() && p.srcUrl.equals(effectiveSrcUrl, ignoreCase = true)) ||
@@ -449,6 +479,8 @@ internal class PluginManager(
                 failed += res.failed
                 if (res.isBackup) anyBackup = true
                 if (res.isSubscription) anySub = true
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                 failed += "${file.name}: $msg"
@@ -475,7 +507,8 @@ internal class PluginManager(
             val bundle = json.decodeFromString<PluginBackupBundle>(rawJson)
             return applyBackupBundle(bundle)
         }
-        val manifest = PluginSubscriptionManager.parseManifest(rawJson, fallbackName = sourceHint)
+        val manifest = PluginSourceAdapterRegistry.parseSubscription(rawJson, fallbackName = sourceHint)
+            ?: PluginSubscriptionManager.parseManifest(rawJson, fallbackName = sourceHint)
         return applyLocalManifestEntries(manifest)
     }
 
@@ -569,6 +602,8 @@ internal class PluginManager(
                     desiredEnabled[meta.id] = entry.enabled
                     added += meta
                 }
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                 failed += "$displayName: $msg"
@@ -659,6 +694,8 @@ internal class PluginManager(
                     try {
                         val script = fetchSem.withPermit { fetchUrlText(entry.url) }
                         FetchedEntry(entry, existing, script = script)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
                     } catch (e: Exception) {
                         val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                         DiagLogger.warn("Plugins", "Local manifest entry failed (${entry.name}): $msg")
@@ -684,6 +721,8 @@ internal class PluginManager(
                     sourceHint = item.entry.name.ifBlank { item.entry.url },
                 )
                 if (item.existing == null) added += meta else updated += meta
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                 failed += "${item.entry.name.ifBlank { item.entry.url }}: $msg"
@@ -699,6 +738,53 @@ internal class PluginManager(
         )
     }
 
+    private suspend fun tryRuntimeInspect(adapter: MusicPluginAdapter, script: String, sourceHint: String): PluginInspectionResult? =
+        try {
+            adapter.inspect(script, sourceHint)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+
+    /**
+     * Unified script protocol detection & metadata inspection delegated through [PluginSourceAdapterRegistry],
+     * enriched with sandboxed QuickJS runtime inspection for built-in MusicFree / LX Music protocols.
+     */
+    private suspend fun inspectScriptUnified(
+        script: String,
+        fallbackName: String = "",
+        sourceUrl: String = "",
+    ): PluginInspectionResult {
+        val sourceAdapter = PluginSourceAdapterRegistry.adapterForScript(script)
+        val staticInfo = sourceAdapter?.inspectScript(script, fallbackName, sourceUrl)
+        return when (staticInfo?.protocol) {
+            PluginProtocol.MUSICFREE -> {
+                val runtime = tryRuntimeInspect(musicFreeAdapter, script, fallbackName)
+                runtime?.copy(
+                    srcUrl = runtime.srcUrl.ifBlank { staticInfo.srcUrl },
+                    homepage = runtime.homepage.ifBlank { staticInfo.homepage },
+                ) ?: staticInfo
+            }
+            PluginProtocol.LX_MUSIC -> {
+                val runtime = tryRuntimeInspect(lxMusicAdapter, script, fallbackName)
+                runtime?.copy(
+                    srcUrl = runtime.srcUrl.ifBlank { staticInfo.srcUrl },
+                    homepage = runtime.homepage.ifBlank { staticInfo.homepage },
+                ) ?: staticInfo
+            }
+            null, PluginProtocol.UNKNOWN -> {
+                if (staticInfo != null && sourceAdapter !in PluginSourceAdapterRegistry.builtInAdapters) {
+                    staticInfo
+                } else {
+                    tryRuntimeInspect(musicFreeAdapter, script, fallbackName)
+                        ?: tryRuntimeInspect(lxMusicAdapter, script, fallbackName)
+                        ?: throw IllegalArgumentException("Unrecognized plugin protocol; expected MusicFree or LX Music .js script")
+                }
+            }
+        }
+    }
+
     /**
      * Imports a plugin script directly from source code (also used in tests).
      */
@@ -712,16 +798,8 @@ internal class PluginManager(
         require(script.toByteArray(StandardCharsets.UTF_8).size <= PluginSecurity.MAX_SCRIPT_BYTES) {
             "Plugin script exceeds 2 MiB limit"
         }
-        val inspection = precomputedInspection ?: when (PluginProtocolDetector.detect(script)) {
-            PluginProtocol.MUSICFREE -> musicFreeAdapter.inspect(script, sourceHint)
-            PluginProtocol.LX_MUSIC -> lxMusicAdapter.inspect(script, sourceHint)
-            PluginProtocol.UNKNOWN -> {
-                // Fallback probe: try MusicFree first, then LX Music
-                runCatching { musicFreeAdapter.inspect(script, sourceHint) }.getOrNull()
-                    ?: runCatching { lxMusicAdapter.inspect(script, sourceHint) }.getOrNull()
-                    ?: throw IllegalArgumentException("Unrecognized plugin protocol; expected MusicFree or LX Music .js script")
-            }
-        }
+        val inspection = precomputedInspection
+            ?: inspectScriptUnified(script = script, fallbackName = sourceHint, sourceUrl = sourceUrl)
         val effectiveSrcUrl = sourceUrl.ifBlank { inspection.srcUrl }
         val existing = store.plugins.firstOrNull { p ->
             (effectiveSrcUrl.isNotBlank() && p.srcUrl.equals(effectiveSrcUrl, ignoreCase = true)) ||
@@ -765,6 +843,7 @@ internal class PluginManager(
         PluginSecurity.validateDownloadUrl(cleanUrl)
         val content = fetchUrlText(cleanUrl)
         val looksJson = cleanUrl.substringBefore('?').endsWith(".json", ignoreCase = true) ||
+            PluginSourceAdapterRegistry.allAdapters().any { it.canHandleSubscription(content) } ||
             PluginSubscriptionManager.looksLikeSubscriptionJson(content)
         if (looksJson) {
             val rootEl = runCatching { json.parseToJsonElement(content) }.getOrNull()
@@ -772,7 +851,8 @@ internal class PluginManager(
                 val bundle = json.decodeFromString<PluginBackupBundle>(content)
                 return applyBackupBundle(bundle)
             }
-            val manifest = runCatching { PluginSubscriptionManager.parseManifest(content, cleanUrl) }.getOrNull()
+            val manifest = PluginSourceAdapterRegistry.parseSubscription(content, cleanUrl)
+                ?: runCatching { PluginSubscriptionManager.parseManifest(content, cleanUrl) }.getOrNull()
             if (manifest != null) {
                 return applySubscription(cleanUrl, manifest, refreshOnly = refreshOnly)
             }
@@ -820,6 +900,8 @@ internal class PluginManager(
                     try {
                         val script = fetchSem.withPermit { fetchUrlText(entry.url) }
                         FetchedSubEntry(entry, existing, script = script)
+                    } catch (cancel: CancellationException) {
+                        throw cancel
                     } catch (e: Exception) {
                         val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                         DiagLogger.warn("Plugins", "Subscription entry failed (${entry.name}): $msg")
@@ -846,6 +928,8 @@ internal class PluginManager(
                     sourceHint = item.entry.name.ifBlank { item.entry.url },
                 )
                 if (item.existing == null) added += meta else updated += meta
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                 failed += "${item.entry.name.ifBlank { item.entry.url }}: $msg"
@@ -894,6 +978,8 @@ internal class PluginManager(
                 failed += res.failed
                 res.added.forEach { if (it.srcUrl.isNotBlank()) refreshedSrcUrls += it.srcUrl.trim().lowercase() }
                 res.updated.forEach { if (it.srcUrl.isNotBlank()) refreshedSrcUrls += it.srcUrl.trim().lowercase() }
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (e: Exception) {
                 val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
                 DiagLogger.warn("Plugins", "Subscription refresh failed (${sub.name}): $msg")
@@ -961,6 +1047,8 @@ internal class PluginManager(
             )
             val changed = PluginSubscriptionManager.compareVersions(updated.version, oldVersion) > 0
             PluginUpdateResult(changed = changed, metadata = updated)
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (e: Exception) {
             val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
             recordError(pluginId, msg)
@@ -1084,6 +1172,11 @@ internal class PluginManager(
             result.items.forEach(::cacheTrack)
             clearError(plugin.id)
             result
+        } catch (cancel: CancellationException) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val msg = PluginSecurity.redact(cancel.message ?: "Plugin execution cancelled")
+            recordError(plugin.id, msg)
+            PluginSearchResult(plugin.id, plugin.name, emptyList(), isEnd = true, error = msg)
         } catch (e: Exception) {
             val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
             recordError(plugin.id, msg)
@@ -1137,6 +1230,9 @@ internal class PluginManager(
                 clearError(plugin.id)
             }
             flat
+        } catch (cancel: CancellationException) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            emptyList()
         } catch (e: Exception) {
             DiagLogger.warn("Plugins", "getTopLists failed for '${plugin.name}': ${PluginSecurity.redact(e.message)}")
             emptyList()
@@ -1164,6 +1260,9 @@ internal class PluginManager(
                 clearError(plugin.id)
             }
             tracks
+        } catch (cancel: CancellationException) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            emptyList()
         } catch (e: Exception) {
             DiagLogger.warn("Plugins", "getTopListDetail failed for '${plugin.name}': ${PluginSecurity.redact(e.message)}")
             emptyList()
@@ -1245,6 +1344,9 @@ internal class PluginManager(
                 adapter.fetchHotTracks(plugin, script, limit = 16, timeoutMs = safeTimeout)
             }.orEmpty()
             tracks.filter { it.title.isNotBlank() }.take(16)
+        } catch (cancel: CancellationException) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            emptyList()
         } catch (e: Exception) {
             DiagLogger.warn("Plugins", "Hot tracks skipped for '${plugin.name}': ${PluginSecurity.redact(e.message)}")
             emptyList()
@@ -1261,94 +1363,106 @@ internal class PluginManager(
         quality: String = "standard",
         lyricFallback: suspend (Track) -> String = { "" },
         onProgress: (downloaded: Long, total: Long) -> Unit = { _, _ -> },
+        maxDownloadBytes: Long = MAX_DOWNLOAD_BYTES,
     ): Pair<java.nio.file.Path, Boolean> = withContext(Dispatchers.IO) {
         val source = resolveMediaSource(item, quality)
             ?: throw IllegalStateException("No playable stream URL returned")
         val normalizedDir = targetDir.toAbsolutePath().normalize()
         Files.createDirectories(normalizedDir)
 
-        val resp = streamProxy.openUpstream(source, method = "GET")
-        val status = resp.statusCode()
-        if (status !in 200..299) {
-            runCatching { resp.body().close() }
-            throw IllegalStateException("HTTP $status")
-        }
-
-        val contentType = resp.headers().firstValue("content-type").orElse("").lowercase()
-        val expectedLength = resp.headers().firstValueAsLong("content-length").orElse(-1L)
-        val ext = inferAudioExtension(source.format, contentType, source.url)
-        val rawBase = listOf(item.title.trim(), item.artist.trim())
-            .filter(String::isNotBlank)
-            .joinToString(" - ")
-            .ifBlank { item.id }
-        val safeBase = sanitizeFileName(rawBase).ifBlank { "track" }
-        var dest = normalizedDir.resolve("$safeBase.$ext").normalize()
-        if (Files.exists(dest)) {
-            var n = 1
-            while (Files.exists(dest) && n < 100) {
-                dest = normalizedDir.resolve("$safeBase ($n).$ext").normalize()
-                n++
+        streamProxy.openUpstream(source, method = "GET").use { resp ->
+            val status = resp.code
+            if (status !in 200..299) {
+                throw IllegalStateException("HTTP $status")
             }
-        }
-        require(dest.parent == normalizedDir) { "Invalid destination path" }
-        val tmp = Files.createTempFile(normalizedDir, ".aurora-", ".tmp")
-        try {
-            resp.body().use { input ->
-                Files.newOutputStream(tmp).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0L
-                    var lastEmitMs = 0L
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read < 0) break
-                        output.write(buf, 0, read)
-                        total += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmitMs >= 150L) {
-                            lastEmitMs = now
-                            onProgress(total, expectedLength)
-                        }
-                    }
-                    onProgress(total, expectedLength)
+
+            val contentType = resp.header("Content-Type").orEmpty().lowercase()
+            val expectedLength = resp.body?.contentLength() ?: -1L
+            if (expectedLength > maxDownloadBytes) {
+                throw SecurityException("Plugin download exceeds $maxDownloadBytes bytes limit")
+            }
+            val ext = inferAudioExtension(source.format, contentType, source.url)
+            val rawBase = listOf(item.title.trim(), item.artist.trim())
+                .filter(String::isNotBlank)
+                .joinToString(" - ")
+                .ifBlank { item.id }
+            val safeBase = sanitizeFileName(rawBase).ifBlank { "track" }
+            var dest = normalizedDir.resolve("$safeBase.$ext").normalize()
+            if (Files.exists(dest)) {
+                var n = 1
+                while (Files.exists(dest) && n < 100) {
+                    dest = normalizedDir.resolve("$safeBase ($n).$ext").normalize()
+                    n++
                 }
             }
+            require(dest.parent == normalizedDir) { "Invalid destination path" }
+            val tmp = Files.createTempFile(normalizedDir, ".aurora-", ".tmp")
             try {
-                Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING)
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            runCatching { Files.deleteIfExists(tmp) }
-            throw e
-        } catch (e: Exception) {
-            runCatching { Files.deleteIfExists(tmp) }
-            throw e
-        } finally {
-            runCatching { Files.deleteIfExists(tmp) }
-        }
-
-        var lyricsSaved = false
-        runCatching {
-            val pluginLrc = getLyric(item)?.rawLrc.orEmpty().trim()
-            val lrcText = if (pluginLrc.isNotBlank()) pluginLrc else lyricFallback(toAuroraTrack(item)).trim()
-            if (lrcText.isNotBlank()) {
-                val stem = dest.fileName.toString().substringBeforeLast('.', dest.fileName.toString())
-                val lrcPath = dest.resolveSibling("$stem.lrc")
-                val lrcTmp = Files.createTempFile(normalizedDir, ".aurora-lrc-", ".tmp")
-                try {
-                    Files.writeString(lrcTmp, lrcText, StandardCharsets.UTF_8)
-                    try {
-                        Files.move(lrcTmp, lrcPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-                        Files.move(lrcTmp, lrcPath, StandardCopyOption.REPLACE_EXISTING)
+                val bodyStream = resp.body?.byteStream() ?: throw IllegalStateException("Empty download response")
+                bodyStream.use { input ->
+                    Files.newOutputStream(tmp).use { output ->
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0L
+                        var lastEmitMs = 0L
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read < 0) break
+                            total += read
+                            if (total > maxDownloadBytes) {
+                                throw SecurityException("Plugin download exceeds $maxDownloadBytes bytes limit")
+                            }
+                            output.write(buf, 0, read)
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitMs >= 150L) {
+                                lastEmitMs = now
+                                onProgress(total, expectedLength)
+                            }
+                        }
+                        onProgress(total, expectedLength)
                     }
-                } finally {
-                    runCatching { Files.deleteIfExists(lrcTmp) }
                 }
-                lyricsSaved = true
+                try {
+                    Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.move(tmp, dest, StandardCopyOption.REPLACE_EXISTING)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                runCatching { Files.deleteIfExists(tmp) }
+                throw e
+            } catch (e: Exception) {
+                runCatching { Files.deleteIfExists(tmp) }
+                throw e
+            } finally {
+                runCatching { Files.deleteIfExists(tmp) }
             }
+
+            var lyricsSaved = false
+            try {
+                val pluginLrc = getLyric(item)?.rawLrc.orEmpty().trim()
+                val lrcText = if (pluginLrc.isNotBlank()) pluginLrc else lyricFallback(toAuroraTrack(item)).trim()
+                if (lrcText.isNotBlank()) {
+                    val stem = dest.fileName.toString().substringBeforeLast('.', dest.fileName.toString())
+                    val lrcPath = dest.resolveSibling("$stem.lrc")
+                    val lrcTmp = Files.createTempFile(normalizedDir, ".aurora-lrc-", ".tmp")
+                    try {
+                        Files.writeString(lrcTmp, lrcText, StandardCharsets.UTF_8)
+                        try {
+                            Files.move(lrcTmp, lrcPath, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                            Files.move(lrcTmp, lrcPath, StandardCopyOption.REPLACE_EXISTING)
+                        }
+                        lyricsSaved = true
+                    } finally {
+                        runCatching { Files.deleteIfExists(lrcTmp) }
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                DiagLogger.warn("Plugins", "Sidecar lyric save failed: ${PluginSecurity.redact(e.message)}")
+            }
+            return@withContext dest to lyricsSaved
         }
-        dest to lyricsSaved
     }
 
     private fun inferAudioExtension(formatHint: String, contentType: String, url: String): String {
@@ -1395,6 +1509,7 @@ internal class PluginManager(
         private const val HOT_TRACKS_TTL_MS = 45L * 60L * 1000L
         private const val RESOLVED_URL_TTL_MS = 90L * 1000L
         private const val MAX_BACKUP_BYTES = 16L * 1024L * 1024L
+        internal const val MAX_DOWNLOAD_BYTES = 512L * 1024L * 1024L
         private const val PRIMARY_UNREACHABLE_COOLDOWN_MS = 60_000L
     }
 
@@ -1468,7 +1583,8 @@ internal class PluginManager(
                 } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                     failure = e
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    failure = e
                 } catch (e: Exception) {
                     failure = e
                 }
@@ -1529,7 +1645,8 @@ internal class PluginManager(
                 } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                     failure = e
                 } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    failure = e
                 } catch (e: Exception) {
                     failure = e
                 }
@@ -1654,16 +1771,19 @@ internal class PluginManager(
         val owner = getPlugin(item.pluginId) ?: return null
         if (!owner.enabled) return null
         val adapter = adapterFor(owner.protocol) ?: return null
-        return runCatching {
-            adapter.getLyric(owner, readScript(owner), item)
-        }.onSuccess { res ->
+        return try {
+            val res = adapter.getLyric(owner, readScript(owner), item)
             if (res != null && (!res.rawLrc.isNullOrBlank() || !res.translation.isNullOrBlank())) {
                 clearError(owner.id)
             }
-        }.onFailure { e ->
+            res
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
             val msg = PluginSecurity.redact(e.message ?: e.javaClass.simpleName)
             DiagLogger.warn("Plugins", "getLyric failed in '${owner.name}': $msg")
-        }.getOrNull()
+            null
+        }
     }
 
     override fun close() {

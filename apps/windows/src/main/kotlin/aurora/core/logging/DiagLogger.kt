@@ -43,7 +43,7 @@ internal object DiagLogger {
     private val headerSecretRx = Regex("""(?i)\b((?:[\w-]*authorization|(?:set-)?cookie|x-api-key|x-auth-token|x-token|x-access-token|x-plex-token|x-emby-token)\s*[:=]\s*)[^\r\n]*""")
     private val bearerRx = Regex("""(?i)\b((?:Bearer|Basic)\s+)[A-Za-z0-9._~+/=-]+""")
     private val mediaBrowserTokenRx = Regex("""(?i)(MediaBrowser\s+[^"\r\n]*Token=")([^"]*)(")""")
-    private val proxyPathTokenRx = Regex("""(?i)(/(?:proxy/(?:stream|cover|lyrics)|stream)/)([^/\s?"']+)""")
+    private val proxyPathTokenRx = Regex("""(?i)(/(?:proxy/(?:stream|cover|lyrics)|stream|s|r)/)([^/\s?"']+)""")
     private val querySecretRx = Regex("(?i)([?&](?:u|user|username|p|password|pass|t|token|s|salt|api_key|apikey|access_token|auth|signature|sig|key|cookie|sign|secret|session|sid|uin|qq|vkey|purview|credential|jwt|X-Emby-Token|X-Plex-Token)=)([^&\\s\"']+)")
     private val jsonSecretRx = Regex("(?i)(\"(?:password|pass|token|secret|apiKey|authorization|cookie|accessToken|access_token|refreshToken|refresh_token|sessionId|memberToken|roomToken|hostToken|userVariables|pw)\"\\s*:\\s*\")([^\"]*)(\")")
     private val basicUrlRx = Regex("(?i)(https?://)([^:@/\\s]+):([^@/\\s]+)@")

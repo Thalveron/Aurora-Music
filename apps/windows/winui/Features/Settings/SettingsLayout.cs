@@ -49,6 +49,7 @@ public sealed partial class MainWindow
 
     private StackPanel _lyricsSourceRows = new();
     private StackPanel _lyricsSourceListRows = new();
+    private StackPanel _coverSourceListRows = new();
     private StackPanel _lyricsPageRows = new();
     private StackPanel _lyricsPagePreviewRows = new();
     private StackPanel _lyricsDesktopRows = new();
@@ -100,6 +101,7 @@ public sealed partial class MainWindow
             _appearanceResetRows = new();
             _lyricsSourceRows = new();
             _lyricsSourceListRows = new();
+            _coverSourceListRows = new();
             _lyricsPageRows = new();
             _lyricsPagePreviewRows = new();
             _lyricsDesktopRows = new();
@@ -335,6 +337,7 @@ public sealed partial class MainWindow
         AddEditor(T("桌面歌词", "Desktop lyrics"), _lyricsDesktopRows, _lyricsDesktopPreviewRows, true);
         AddSection(page, T("歌词来源", "Lyrics sources"), "", _lyricsSourceRows);
         AddSection(page, T("在线歌词源管理", "Online lyric sources"), "", _lyricsSourceListRows);
+        AddSection(page, T("在线封面源管理", "Online cover sources"), "", _coverSourceListRows);
     }
 
     private void BuildShortcutsCategory()

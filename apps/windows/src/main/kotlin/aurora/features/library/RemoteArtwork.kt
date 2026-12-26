@@ -1,29 +1,32 @@
 package aurora.features.library
 
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.nio.file.Files
-import java.nio.file.Path
-import java.security.MessageDigest
-import java.time.Duration
-import java.util.HexFormat
-import kotlin.io.path.isRegularFile
-import aurora.core.i18n.*
 import aurora.core.logging.*
 import aurora.core.network.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.HexFormat
+import kotlin.io.path.isRegularFile
 
 /**
- * Remote podcast/radio artwork. Metadata comes from third-party feeds, so this keeps a
- * bounded on-disk cache and never lets a single response grow without limit.
+ * Remote artwork loader for user-imported radio/plugin/RSS cover URLs.
+ *
+ * Security invariants:
+ * - Zero built-in third-party domains or hardcoded referers.
+ * - Strictly enforces public HTTPS + [HttpClients.SafePublicDns] anti-DNS-rebinding via
+ *   [HttpClients.externalPublicClient].
+ * - Never sends any personal music-server authentication headers or cookies.
+ * - Verifies `Content-Type: image/` and raster magic bytes ([isValidRasterImage]).
  */
 internal object RemoteArtwork {
     private const val MAX_BYTES = 4 * 1024 * 1024
     private const val DISK_BUDGET = 96L * 1024 * 1024
-    private val http get() = sharedHttpNoRedirect
     private val memory = LinkedHashMap<String, ByteArray>(32, .75f, true)
     private var memoryBytes = 0L
     private val memoryLock = Any()
@@ -35,32 +38,15 @@ internal object RemoteArtwork {
         Path.of(base, "AuroraMusicWindows", "artwork-cache")
     }
 
-    private fun safeUrl(value: String): URI? = runCatching {
-        val uri = URI(value.trim())
-        require(uri.scheme == "http" || uri.scheme == "https")
-        require(!uri.host.isNullOrBlank() && uri.userInfo == null)
-        uri
-    }.getOrNull()
-
     private fun cacheFile(url: String): Path {
-        val hash = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+        val hash = MessageDigest.getInstance("SHA-256").digest(url.toByteArray(Charsets.UTF_8))
         return root.resolve(HexFormat.of().formatHex(hash) + ".img")
     }
 
-    private fun refererFor(uri: URI): String? {
-        val host = uri.host?.lowercase().orEmpty()
-        return when {
-            host.endsWith("gtimg.cn") || host.endsWith("qpic.cn") || host.endsWith("qq.com") -> "https://y.qq.com/"
-            host.endsWith("126.net") || host.endsWith("163.com") -> "https://music.163.com/"
-            host.endsWith("hdslb.com") || host.endsWith("bilibili.com") -> "https://www.bilibili.com/"
-            host.endsWith("kugou.com") || host.endsWith("kgimg.com") -> "https://www.kugou.com/"
-            host.endsWith("kuwo.cn") -> "https://www.kuwo.cn/"
-            host.endsWith("migu.cn") -> "https://music.migu.cn/"
-            else -> null
-        }
-    }
-
-    suspend fun loadBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
+    suspend fun loadBytes(
+        url: String,
+        client: OkHttpClient = HttpClients.externalPublicClient(12L),
+    ): ByteArray? = withContext(Dispatchers.IO) {
         if (url.isBlank()) return@withContext null
         synchronized(memoryLock) { memory[url] }?.let { return@withContext it }
         val file = cacheFile(url)
@@ -72,60 +58,84 @@ internal object RemoteArtwork {
                 DiagLogger.warnThrottled(
                     "RemoteArtwork",
                     "disk|${file.fileName}|${t.javaClass.simpleName}",
-                    "Cached artwork read failed (${file.fileName}): ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
+                    "Cached artwork read failed (${file.fileName}): ${t.javaClass.simpleName}",
                 )
                 null
             }
         } else {
-            val uri = safeUrl(url) ?: return@withContext null
-            val safeTarget = "${uri.scheme}://${uri.host}${if (uri.port > 0) ":${uri.port}" else ""}${uri.rawPath.orEmpty()}"
+            val validated = try {
+                HttpClients.validatePublicHttpsUrl(url, resolveDns = false)
+            } catch (e: Exception) {
+                DiagLogger.warnThrottled(
+                    "RemoteArtwork",
+                    "invalid|${e.javaClass.simpleName}",
+                    "Rejected unsafe remote artwork URL: ${e.javaClass.simpleName}",
+                )
+                return@withContext null
+            }
+            val safeTarget = "${validated.scheme}://${validated.host}${validated.encodedPath}"
             val downloaded = try {
-                val builder = HttpRequest.newBuilder(publicContent(uri)).timeout(Duration.ofSeconds(12))
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AuroraMusic/1.0")
-                refererFor(uri)?.let { builder.header("Referer", it) }
-                val response = http.send(builder.GET().build(), limitedBytes(MAX_BYTES))
-                if (response.statusCode() !in 200..299) {
-                    DiagLogger.warnThrottled(
-                        "RemoteArtwork",
-                        "http|$safeTarget|${response.statusCode()}",
-                        "Remote artwork HTTP ${response.statusCode()} for $safeTarget",
-                    )
-                    null
-                } else {
-                    val ct = response.headers().firstValue("Content-Type").orElse("")
-                    val body = response.body()
-                    if (isValidRasterImage(body, ct)) {
-                        body
-                    } else {
+                val request = Request.Builder()
+                    .url(validated)
+                    .header("User-Agent", "AuroraMusic/1.0 (Windows)")
+                    .header("Accept", "image/*")
+                    .get()
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (response.code !in 200..299) {
                         DiagLogger.warnThrottled(
                             "RemoteArtwork",
-                            "mime|$safeTarget",
-                            "Remote artwork rejected non-image payload for $safeTarget",
+                            "http|$safeTarget|${response.code}",
+                            "Remote artwork HTTP ${response.code} for $safeTarget",
                         )
                         null
+                    } else {
+                        val ct = response.header("Content-Type").orEmpty()
+                        val body = HttpClients.readBoundedBytes(response, MAX_BYTES)
+                        if (isValidRasterImage(body, ct)) {
+                            body
+                        } else {
+                            DiagLogger.warnThrottled(
+                                "RemoteArtwork",
+                                "mime|$safeTarget",
+                                "Remote artwork rejected non-image payload for $safeTarget",
+                            )
+                            null
+                        }
                     }
                 }
+            } catch (cancel: CancellationException) {
+                throw cancel
             } catch (t: Throwable) {
                 DiagLogger.warnThrottled(
                     "RemoteArtwork",
                     "fetch|$safeTarget|${t.javaClass.simpleName}",
-                    "Remote artwork fetch failed ($safeTarget): ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
+                    "Remote artwork fetch failed ($safeTarget): ${t.javaClass.simpleName}",
                 )
                 null
             } ?: return@withContext null
-            persisted = runCatching {
+
+            persisted = try {
                 Files.createDirectories(root)
-                val temp = Files.createTempFile(root, "art", ".part")
+                val temp = Files.createTempFile(root, "art", ".tmp")
                 try {
                     Files.write(temp, downloaded)
-                    Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    try {
+                        Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING)
+                    }
                 } finally {
                     Files.deleteIfExists(temp)
                 }
                 true
-            }.getOrDefault(false)
+            } catch (e: Exception) {
+                DiagLogger.warnThrottled("RemoteArtwork", "persist", "Artwork cache write failed: ${e.javaClass.simpleName}")
+                false
+            }
             downloaded
         } ?: return@withContext null
+
         synchronized(memoryLock) {
             memory[url] = bytes
             memoryBytes += bytes.size
@@ -142,7 +152,7 @@ internal object RemoteArtwork {
 
     private fun trimDisk() {
         synchronized(diskLock) {
-            runCatching {
+            try {
                 if (!Files.isDirectory(root)) return
                 val files = Files.list(root).use { stream ->
                     stream.filter { it.fileName.toString().endsWith(".img") }.toList()
@@ -154,6 +164,8 @@ internal object RemoteArtwork {
                     total -= Files.size(file)
                     Files.deleteIfExists(file)
                 }
+            } catch (e: Exception) {
+                DiagLogger.warnThrottled("RemoteArtwork", "trim", "Artwork trim failed: ${e.javaClass.simpleName}")
             }
         }
     }

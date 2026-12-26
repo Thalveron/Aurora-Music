@@ -48,6 +48,14 @@
                     </Button>
                 </Grid>
                 <core:RefreshButton x:Name="RefreshButton" Click="Refresh_Click" />
+                <Button x:Name="SourcesButton" Click="Sources_Click" Height="34"
+                        CornerRadius="10" Padding="12,0" BorderThickness="1"
+                        ToolTipService.ToolTip="管理电台源与导入播放列表">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <FontIcon Glyph="&#xE774;" FontSize="12" />
+                        <TextBlock x:Name="SourcesButtonText" Text="电台源 / 导入" FontSize="12.5" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
                 <Button x:Name="AddButton" Click="Add_Click" Height="34"
                         CornerRadius="10" Padding="12,0" BorderThickness="1"
                         Visibility="Collapsed" ToolTipService.ToolTip="添加电台">

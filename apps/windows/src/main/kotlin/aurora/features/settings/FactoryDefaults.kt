@@ -106,7 +106,9 @@ internal object FactoryDefaults {
         lyricAlign = Align.LEFT,
         autoScroll = true,
         lyricWaveAnimation = true,
-        lyricSources = defaultLyricSources,
+        lyricSources = emptyList(),
+        coverSources = emptyList(),
+        radioSources = emptyList(),
 
         // Playback, window & cache preferences that are not tied to one physical output endpoint.
         mpv = MpvConfig(),
@@ -173,6 +175,9 @@ internal object FactoryDefaults {
         playlistVisibility = current.playlistVisibility,
         stations = current.stations,
         favoritePodcasts = current.favoritePodcasts,
+        lyricSources = current.lyricSources,
+        coverSources = current.coverSources,
+        radioSources = current.radioSources,
         server = current.server,
         user = current.user,
     )

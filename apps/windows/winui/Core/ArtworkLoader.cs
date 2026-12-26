@@ -48,42 +48,6 @@ public static class ArtworkLoader
     private static readonly ConcurrentDictionary<string, long> ErrorLogTimestamps = new(StringComparer.Ordinal);
     private static int _evictingRemote;
 
-    private static Uri? ResolveReferer(Uri uri)
-    {
-        var host = uri.Host;
-        if (string.IsNullOrEmpty(host)) return null;
-        if (host.EndsWith("gtimg.cn", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith("qpic.cn", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith("qq.com", StringComparison.OrdinalIgnoreCase))
-        {
-            return new Uri("https://y.qq.com/");
-        }
-        if (host.EndsWith("126.net", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith("163.com", StringComparison.OrdinalIgnoreCase))
-        {
-            return new Uri("https://music.163.com/");
-        }
-        if (host.EndsWith("hdslb.com", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith("bilibili.com", StringComparison.OrdinalIgnoreCase))
-        {
-            return new Uri("https://www.bilibili.com/");
-        }
-        if (host.EndsWith("kugou.com", StringComparison.OrdinalIgnoreCase)
-            || host.EndsWith("kgimg.com", StringComparison.OrdinalIgnoreCase))
-        {
-            return new Uri("https://www.kugou.com/");
-        }
-        if (host.EndsWith("kuwo.cn", StringComparison.OrdinalIgnoreCase))
-        {
-            return new Uri("https://www.kuwo.cn/");
-        }
-        if (host.EndsWith("migu.cn", StringComparison.OrdinalIgnoreCase))
-        {
-            return new Uri("https://music.migu.cn/");
-        }
-        return null;
-    }
-
     private static string SafeLogTarget(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "(empty)";
@@ -130,10 +94,13 @@ public static class ArtworkLoader
 
     private static HttpClient CreateRemoteHttpClient()
     {
-        var handler = new HttpClientHandler
+        var handler = new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             AllowAutoRedirect = false,
+            UseCookies = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+            ConnectCallback = ConnectSafePublicSocketAsync,
         };
         var client = new HttpClient(handler)
         {
@@ -145,6 +112,90 @@ public static class ArtworkLoader
     }
 
     private const int MaxRemoteRedirects = 5;
+
+    public static bool IsSafePublicArtworkHost(string? rawHost)
+    {
+        var host = (rawHost ?? "").Trim();
+        if (string.IsNullOrEmpty(host) || host.Contains('@') || host.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)))
+        {
+            return false;
+        }
+        host = host.Trim('[', ']').ToLowerInvariant();
+        if (string.IsNullOrEmpty(host)) return false;
+        if (host == "localhost"
+            || host.EndsWith(".localhost", StringComparison.Ordinal)
+            || host.EndsWith(".local", StringComparison.Ordinal)
+            || host.EndsWith(".internal", StringComparison.Ordinal)
+            || host.EndsWith(".lan", StringComparison.Ordinal)
+            || host.EndsWith(".home", StringComparison.Ordinal)
+            || host == "0.0.0.0"
+            || host == "::1"
+            || host == "::")
+        {
+            return false;
+        }
+        if (IPAddress.TryParse(host, out var literalIp))
+        {
+            return !IsBlockedIpAddress(literalIp);
+        }
+        return true;
+    }
+
+    private static async ValueTask<Stream> ConnectSafePublicSocketAsync(
+        SocketsHttpConnectionContext context,
+        CancellationToken ct)
+    {
+        var host = (context.DnsEndPoint.Host ?? "").Trim();
+        var cleanHost = host.Trim('[', ']').ToLowerInvariant();
+        if (!IsSafePublicArtworkHost(host))
+        {
+            throw new HttpRequestException($"Blocked restricted artwork host '{cleanHost}'");
+        }
+
+        IPAddress[] candidates;
+        if (IPAddress.TryParse(cleanHost, out var literalIp))
+        {
+            if (IsBlockedIpAddress(literalIp))
+            {
+                throw new HttpRequestException($"Blocked non-public artwork IP '{cleanHost}'");
+            }
+            candidates = [literalIp];
+        }
+        else
+        {
+            var resolved = await Dns.GetHostAddressesAsync(cleanHost, ct).ConfigureAwait(false);
+            if (resolved.Length == 0 || resolved.Any(IsBlockedIpAddress))
+            {
+                throw new HttpRequestException($"Blocked non-public DNS resolution for artwork host '{cleanHost}'");
+            }
+            candidates = resolved;
+        }
+
+        Exception? lastErr = null;
+        foreach (var addr in candidates)
+        {
+            if (IsBlockedIpAddress(addr))
+            {
+                throw new HttpRequestException("Blocked non-public artwork IP at connect time");
+            }
+            var socket = new Socket(addr.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+            {
+                NoDelay = true,
+            };
+            try
+            {
+                await socket.ConnectAsync(new IPEndPoint(addr, context.DnsEndPoint.Port), ct).ConfigureAwait(false);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch (Exception ex)
+            {
+                socket.Dispose();
+                lastErr = ex;
+                if (ct.IsCancellationRequested) throw;
+            }
+        }
+        throw lastErr ?? new HttpRequestException($"Unable to connect to artwork host '{cleanHost}'");
+    }
 
     private static bool IsBlockedIpAddress(IPAddress ip)
     {
@@ -177,38 +228,11 @@ public static class ArtworkLoader
         return true;
     }
 
-    private static async Task<bool> IsSafePublicArtworkUriAsync(Uri uri, CancellationToken ct)
+    private static bool IsSafePublicArtworkUri(Uri uri)
     {
-        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return false;
+        if (uri.Scheme != Uri.UriSchemeHttps) return false;
         if (!string.IsNullOrEmpty(uri.UserInfo)) return false;
-        var host = (uri.Host ?? "").Trim().Trim('[', ']').ToLowerInvariant();
-        if (string.IsNullOrEmpty(host)) return false;
-        if (host == "localhost"
-            || host.EndsWith(".localhost", StringComparison.Ordinal)
-            || host.EndsWith(".local", StringComparison.Ordinal)
-            || host.EndsWith(".internal", StringComparison.Ordinal)
-            || host.EndsWith(".lan", StringComparison.Ordinal)
-            || host == "0.0.0.0"
-            || host == "::1")
-        {
-            return false;
-        }
-        if (IPAddress.TryParse(host, out var literalIp))
-        {
-            return !IsBlockedIpAddress(literalIp);
-        }
-        IPAddress[] resolved;
-        try
-        {
-            resolved = await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            LogFailureThrottled($"dns|{host}", $"Remote artwork DNS lookup failed for {host}: {ex.GetType().Name}");
-            return false;
-        }
-        if (resolved.Length == 0) return false;
-        return resolved.All(addr => !IsBlockedIpAddress(addr));
+        return IsSafePublicArtworkHost(uri.Host);
     }
 
     public static async Task<ImageSource?> LoadAsync(string? path, int decodePixelWidth = 0, CancellationToken ct = default)
@@ -336,15 +360,14 @@ public static class ArtworkLoader
             {
                 for (var hop = 0; hop <= MaxRemoteRedirects; hop++)
                 {
-                    if (!await IsSafePublicArtworkUriAsync(currentUri, CancellationToken.None).ConfigureAwait(false))
+                    if (!IsSafePublicArtworkUri(currentUri))
                     {
                         var safeBlocked = SafeLogTarget(currentUri.AbsoluteUri);
                         LogFailureThrottled($"ssrf|{safeBlocked}", $"Blocked unsafe/internal remote artwork URL: {safeBlocked}");
                         return null;
                     }
                     using var req = new HttpRequestMessage(HttpMethod.Get, currentUri);
-                    var referer = ResolveReferer(currentUri);
-                    if (referer is not null) req.Headers.Referrer = referer;
+                    req.Headers.Accept.ParseAdd("image/*");
 
                     var candidate = await RemoteHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead).ConfigureAwait(false);
                     var statusCode = (int)candidate.StatusCode;

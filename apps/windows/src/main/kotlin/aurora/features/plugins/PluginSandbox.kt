@@ -32,12 +32,14 @@ import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -72,6 +74,19 @@ import aurora.features.servers.*
 internal object PluginSandbox {
     private const val MAX_ACTIVE_TIMERS = 128
     private const val MAX_TIMER_DELAY_MS = 60_000L
+    private const val MAX_HTML_NODES = 10_000
+
+    internal fun effectivePort(uri: URI): Int = when {
+        uri.port > 0 -> uri.port
+        uri.scheme.equals("https", ignoreCase = true) -> 443
+        uri.scheme.equals("http", ignoreCase = true) -> 80
+        else -> -1
+    }
+
+    internal fun isSameOrigin(a: URI, b: URI): Boolean =
+        a.scheme.equals(b.scheme, ignoreCase = true) &&
+            a.host.equals(b.host, ignoreCase = true) &&
+            effectivePort(a) == effectivePort(b)
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val secureRandom = SecureRandom()
@@ -119,12 +134,16 @@ internal object PluginSandbox {
 
     internal fun activeTimerCountForTests(): Int = activeSessions.sumOf { it.activeTimers.size }
 
-    private val httpClient: HttpClient by lazy {
-        HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build()
-    }
+    private fun buildOkHttpClient(timeoutMs: Long): OkHttpClient =
+        if (PluginSecurity.allowLoopbackForTests) {
+            HttpClients.externalClientForTests(
+                dns = okhttp3.Dns.SYSTEM,
+                allowLoopbackHttp = true,
+                timeoutSeconds = (timeoutMs / 1000L).coerceIn(2L, 30L),
+            )
+        } else {
+            HttpClients.safePublicPluginClient(timeoutMs)
+        }
 
     suspend fun evaluateJson(
         script: String,
@@ -270,6 +289,9 @@ internal object PluginSandbox {
         val htmlNodes = HashMap<Int, Element>()
         var nextNodeId = 1
         fun registerNode(el: Element): Int {
+            if (htmlNodes.size >= MAX_HTML_NODES) {
+                throw SecurityException("Plugin HTML DOM node limit exceeded ($MAX_HTML_NODES)")
+            }
             val id = nextNodeId++
             htmlNodes[id] = el
             return id
@@ -313,7 +335,7 @@ internal object PluginSandbox {
             ?: throw IllegalArgumentException("Invalid HTTP request payload")
         val rawUrl = obj["url"]?.jsonPrimitive?.content.orEmpty()
         var currentUri: URI = PluginSecurity.validateUrl(rawUrl)
-        val initialHost = currentUri.host?.lowercase().orEmpty()
+        val initialUri: URI = currentUri
         val method = obj["method"]?.jsonPrimitive?.content?.uppercase()?.ifBlank { "GET" } ?: "GET"
         if (method !in setOf("GET", "POST", "PUT", "DELETE", "HEAD", "PATCH", "OPTIONS")) {
             throw IllegalArgumentException("Unsupported HTTP method: $method")
@@ -345,113 +367,123 @@ internal object PluginSandbox {
         }
 
         return withTimeout(reqTimeout) {
+            val client = buildOkHttpClient(reqTimeout)
             var activeMethod = method
             var activeBody = bodyBytes
-            var response: HttpResponse<InputStream>? = null
-            for (hop in 0..5) {
-                val crossOrigin = hop > 0 && currentUri.host?.lowercase().orEmpty() != initialHost
-                val builder = HttpRequest.newBuilder(currentUri)
-                    .timeout(Duration.ofMillis(reqTimeout))
-                for ((key, value) in customHeaders) {
-                    if (crossOrigin && (key.equals("authorization", ignoreCase = true) ||
-                            key.equals("cookie", ignoreCase = true) ||
-                            key.equals("proxy-authorization", ignoreCase = true))
-                    ) {
+            var finalResp: Response? = null
+            try {
+                for (hop in 0..5) {
+                    val crossOrigin = hop > 0 && !isSameOrigin(initialUri, currentUri)
+                    val builder = Request.Builder().url(currentUri.toASCIIString())
+                    var contentTypeHeader: String? = null
+                    for ((key, value) in customHeaders) {
+                        if (crossOrigin && key.lowercase() in HttpClients.SENSITIVE_HEADERS) {
+                            continue
+                        }
+                        if (key.equals("content-type", ignoreCase = true)) contentTypeHeader = value
+                        runCatching { builder.header(key, value) }
+                    }
+                    builder.header("Accept-Encoding", "gzip, deflate")
+                    if (!hasUserAgent) {
+                        builder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AuroraMusic/1.0")
+                    }
+                    val reqBody = activeBody?.toRequestBody(contentTypeHeader?.toMediaTypeOrNull())
+                        ?: if (activeMethod in setOf("POST", "PUT", "PATCH")) ByteArray(0).toRequestBody(null) else null
+                    when (activeMethod) {
+                        "GET" -> builder.get()
+                        "HEAD" -> builder.head()
+                        "DELETE" -> if (reqBody != null) builder.delete(reqBody) else builder.delete()
+                        else -> builder.method(activeMethod, reqBody)
+                    }
+                    val call = client.newCall(builder.build())
+                    val candidate = kotlinx.coroutines.suspendCancellableCoroutine<Response> { cont ->
+                        cont.invokeOnCancellation { call.cancel() }
+                        call.enqueue(object : okhttp3.Callback {
+                            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                                if (cont.isActive) cont.resumeWith(Result.failure(e))
+                            }
+
+                            override fun onResponse(call: okhttp3.Call, response: Response) {
+                                if (cont.isActive) {
+                                    cont.resumeWith(Result.success(response))
+                                } else {
+                                    response.close()
+                                }
+                            }
+                        })
+                    }
+                    val status = candidate.code
+                    if (status in setOf(301, 302, 303, 307, 308)) {
+                        val location = candidate.header("Location").orEmpty()
+                        candidate.close()
+                        if (location.isBlank() || hop == 5) {
+                            throw IllegalStateException("Redirect failed or exceeded max hops (HTTP $status)")
+                        }
+                        val nextUri = currentUri.resolve(location)
+                        if (currentUri.scheme.equals("https", ignoreCase = true) &&
+                            !nextUri.scheme.equals("https", ignoreCase = true)
+                        ) {
+                            throw SecurityException("Blocked HTTPS-to-HTTP downgrade redirect in plugin sandbox")
+                        }
+                        currentUri = PluginSecurity.validateUrl(nextUri.toString())
+                        if (status == 303 || ((status == 301 || status == 302) && activeMethod == "POST")) {
+                            activeMethod = "GET"
+                            activeBody = null
+                        }
                         continue
                     }
-                    runCatching { builder.header(key, value) }
+                    finalResp = candidate
+                    break
                 }
-                builder.header("Accept-Encoding", "gzip, deflate")
-                if (!hasUserAgent) {
-                    builder.header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AuroraMusic/1.0")
-                }
-                val publisher = if (activeBody != null) {
-                    HttpRequest.BodyPublishers.ofByteArray(activeBody)
-                } else {
-                    HttpRequest.BodyPublishers.noBody()
-                }
-                when (activeMethod) {
-                    "GET" -> builder.GET()
-                    "HEAD" -> builder.method("HEAD", HttpRequest.BodyPublishers.noBody())
-                    else -> builder.method(activeMethod, publisher)
-                }
-                val future = httpClient.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofInputStream())
-                val candidate = kotlinx.coroutines.suspendCancellableCoroutine<HttpResponse<InputStream>> { cont ->
-                    cont.invokeOnCancellation { future.cancel(true) }
-                    future.whenComplete { resp, err ->
-                        if (err != null) {
-                            val cause = if (err is java.util.concurrent.CompletionException && err.cause != null) err.cause!! else err
-                            if (cont.isActive) cont.resumeWith(Result.failure(cause))
-                        } else if (cont.isActive) {
-                            cont.resumeWith(Result.success(resp))
-                        } else {
-                            runCatching { resp.body().close() }
+                val resp = finalResp ?: throw IllegalStateException("No HTTP response received")
+                resp.use { r ->
+                    val rawStream = r.body?.byteStream() ?: java.io.ByteArrayInputStream(ByteArray(0))
+                    val contentEncoding = r.header("Content-Encoding").orEmpty().lowercase()
+                    val readJob = kotlin.coroutines.coroutineContext[Job]
+                    val rawCloseHandle = readJob?.invokeOnCompletion { cause ->
+                        if (cause != null) {
+                            try {
+                                rawStream.close()
+                            } catch (e: Exception) {
+                                DiagLogger.warnThrottled("plugin-stream-close", "PluginSandbox", "Close raw stream on cancel failed", e)
+                            }
                         }
                     }
-                }
-                val status = candidate.statusCode()
-                if (status in setOf(301, 302, 303, 307, 308)) {
-                    val location = candidate.headers().firstValue("location").orElse("")
-                    runCatching { candidate.body().close() }
-                    if (location.isBlank() || hop == 5) {
-                        throw IllegalStateException("Redirect failed or exceeded max hops (HTTP $status)")
+                    val bytes = try {
+                        val decodedStream: InputStream = when {
+                            contentEncoding.contains("gzip") -> GZIPInputStream(rawStream)
+                            contentEncoding.contains("deflate") -> InflaterInputStream(rawStream)
+                            else -> rawStream
+                        }
+                        readBoundedCancellable(decodedStream, rawStream, PluginSecurity.MAX_RESPONSE_BYTES)
+                    } finally {
+                        rawCloseHandle?.dispose()
                     }
-                    val nextUri = currentUri.resolve(location)
-                    currentUri = PluginSecurity.validateUrl(nextUri.toString())
-                    if (status == 303 || ((status == 301 || status == 302) && activeMethod == "POST")) {
-                        activeMethod = "GET"
-                        activeBody = null
+                    val respHeaders = buildJsonObject {
+                        r.headers.toMultimap().forEach { (k, vals) ->
+                            val lk = k.lowercase()
+                            if (lk == "set-cookie") {
+                                put(lk, kotlinx.serialization.json.JsonArray(vals.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+                            } else {
+                                put(lk, vals.joinToString(", "))
+                            }
+                        }
                     }
-                    continue
+                    val wantBinary = obj["responseType"]?.jsonPrimitive?.content.equals("arraybuffer", ignoreCase = true)
+                    val text = if (wantBinary) "" else PluginSecurity.decodeUtf8Safe(bytes)
+                    val b64 = if (wantBinary) Base64.getEncoder().encodeToString(bytes) else ""
+                    buildJsonObject {
+                        put("status", r.code)
+                        put("statusText", r.message)
+                        put("headers", respHeaders)
+                        put("text", text)
+                        put("bodyBase64", b64)
+                    }.toString()
                 }
-                response = candidate
-                break
+            } catch (cancel: CancellationException) {
+                finalResp?.close()
+                throw cancel
             }
-            val finalResp = response ?: throw IllegalStateException("No HTTP response received")
-            val rawStream = finalResp.body()
-            val contentEncoding = finalResp.headers().firstValue("content-encoding").orElse("").lowercase()
-            // Register cancellation hook BEFORE GZIPInputStream/InflaterInputStream reads the stream header,
-            // so cancelling a stalled gzip response unblocks immediately instead of leaking a thread.
-            val readJob = kotlin.coroutines.coroutineContext[Job]
-            val rawCloseHandle = readJob?.invokeOnCompletion { cause ->
-                if (cause != null) {
-                    try {
-                        rawStream.close()
-                    } catch (e: Exception) {
-                        DiagLogger.warnThrottled("plugin-stream-close", "PluginSandbox", "Close raw stream on cancel failed", e)
-                    }
-                }
-            }
-            val bytes = try {
-                val decodedStream: InputStream = when {
-                    contentEncoding.contains("gzip") -> GZIPInputStream(rawStream)
-                    contentEncoding.contains("deflate") -> InflaterInputStream(rawStream)
-                    else -> rawStream
-                }
-                readBoundedCancellable(decodedStream, rawStream, PluginSecurity.MAX_RESPONSE_BYTES)
-            } finally {
-                rawCloseHandle?.dispose()
-            }
-            val respHeaders = buildJsonObject {
-                finalResp.headers().map().forEach { (k, vals) ->
-                    val lk = k.lowercase()
-                    if (lk == "set-cookie") {
-                        put(lk, kotlinx.serialization.json.JsonArray(vals.map { kotlinx.serialization.json.JsonPrimitive(it) }))
-                    } else {
-                        put(lk, vals.joinToString(", "))
-                    }
-                }
-            }
-            val wantBinary = obj["responseType"]?.jsonPrimitive?.content.equals("arraybuffer", ignoreCase = true)
-            val text = if (wantBinary) "" else PluginSecurity.decodeUtf8Safe(bytes)
-            val b64 = if (wantBinary) Base64.getEncoder().encodeToString(bytes) else ""
-            buildJsonObject {
-                put("status", finalResp.statusCode())
-                put("statusText", "")
-                put("headers", respHeaders)
-                put("text", text)
-                put("bodyBase64", b64)
-            }.toString()
         }
     }
 

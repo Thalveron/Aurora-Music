@@ -61,6 +61,8 @@ internal class Desk(val file: SessionFile) {
     val audioCache = AudioCache(cacheDirectoryPath(session.cacheDirectory, file.pathOf()))
     /** Loopback-only HTTP proxy enforcing strict JVM TLS & header auth for music-server streams. */
     private val serverStreamProxy = ServerStreamProxy()
+    /** Unauthenticated loopback proxy dedicated to external internet radio (zero server credentials, SafePublicDns). */
+    private val externalRadioProxy = ExternalRadioStreamProxy()
     /** Asynchronous server now-playing & scrobble reporter (strictly server tracks only). */
     private val scrobbler = PlaybackScrobbler(
         onDispatch = { action -> engine.launch { action() } },
@@ -611,6 +613,7 @@ internal class Desk(val file: SessionFile) {
         val usedAddrs = LinkedHashMap<String, String>()
         val jf = LinkedHashMap<String, Jellyfin>()
         val px = LinkedHashMap<String, Plex>()
+        val backfilledRemoteIds = LinkedHashMap<String, String>()
         for (account in accounts) {
             // Reuse the live client when it still answers: creating a new one every few
             // seconds made the server page reload (and visibly flicker) on each check.
@@ -625,10 +628,28 @@ internal class Desk(val file: SessionFile) {
                 usedAddress[account.key]?.let { usedAddrs[account.key] = it }
                 continue
             }
-            // Never automatically release credentials over cleartext when a secure fallback exists.
-            if (account.publicAddress.isNotBlank() && account.address.startsWith("http://", true)) continue
+            // Security H1: Never send credentials over cleartext HTTP to an unverified LAN host.
+            if (ServerEndpointResolver.isCleartextHttpUrl(account.address)) {
+                val lanVerified = ServerEndpointResolver.verifyLanIdentityForProtocol(
+                    protocol = account.protocol,
+                    lanUrl = account.address,
+                    expectedRemoteServerId = account.remoteServerId,
+                    hasPublicFallback = account.publicAddress.isNotBlank(),
+                )
+                if (!lanVerified) {
+                    if (account.publicAddress.isNotBlank()) {
+                        // Skip unverified cleartext LAN silently and let the public HTTPS fallback connect.
+                        continue
+                    }
+                    errs[account.key] = tr(
+                        "局域网服务器身份校验未通过，已拒绝发送明文凭据",
+                        "LAN server identity check failed; refused to send cleartext credentials",
+                    )
+                    continue
+                }
+            }
             if (account.protocol == "plex") {
-                val key = runCatching { file.restoredSecret(account.address, account.user) }.getOrNull()
+                val key = runCatching { file.restoredSecretForAccount(account) }.getOrNull()
                 if (key == null) { errs[account.key] = tr("没有保存 Token，请重新填写", "no saved token"); continue }
                 val apiAttempt = runCatching { Plex(account.address, key, account.key) }
                 val api = apiAttempt.getOrNull()
@@ -641,11 +662,16 @@ internal class Desk(val file: SessionFile) {
                     px[account.key] = api
                     usedAddrs[account.key] = tr("内网", "LAN")
                     caps[account.key] = api.capabilities()
+                    if (account.remoteServerId.isBlank()) {
+                        Plex.fetchMachineIdentifier(api.base)?.takeIf { it.isNotBlank() }?.let {
+                            backfilledRemoteIds[account.key] = it
+                        }
+                    }
                 }.onFailure { errs[account.key] = NetError.describe(it) }
                 continue
             }
             if (account.protocol == "jellyfin") {
-                val key = runCatching { file.restoredSecret(account.address, account.user) }.getOrNull()
+                val key = runCatching { file.restoredSecretForAccount(account) }.getOrNull()
                 if (key == null) { errs[account.key] = tr("没有保存 API Key，请重新填写", "no saved API key"); continue }
                 val apiAttempt = runCatching { Jellyfin(account.address, key, account.key) }
                 val api = apiAttempt.getOrNull()
@@ -658,10 +684,15 @@ internal class Desk(val file: SessionFile) {
                     jf[account.key] = api
                     usedAddrs[account.key] = tr("内网", "LAN")
                     caps[account.key] = api.capabilities()
+                    if (account.remoteServerId.isBlank()) {
+                        Jellyfin.fetchPublicServerId(api.base)?.takeIf { it.isNotBlank() }?.let {
+                            backfilledRemoteIds[account.key] = it
+                        }
+                    }
                 }.onFailure { errs[account.key] = NetError.describe(it) }
                 continue
             }
-            val password = runCatching { file.restoredPassword(account.address, account.user) }.getOrNull()
+            val password = runCatching { file.restoredSecretForAccount(account) }.getOrNull()
             if (password == null) {
                 errs[account.key] = tr("没有保存密码，请重新填写", "no saved password")
                 continue
@@ -676,8 +707,17 @@ internal class Desk(val file: SessionFile) {
             runCatching { api.ping() }.onSuccess {
                 opened[account.key] = api
                 usedAddrs[account.key] = tr("内网", "LAN")
-                caps[account.key] = runCatching { api.capabilities() }.getOrNull()
+                val detectedCaps = runCatching { api.capabilities() }.getOrNull()
                     ?: Capabilities("", false, false, false, false, tr("探测失败", "probe failed"))
+                caps[account.key] = detectedCaps
+                if (account.remoteServerId.isBlank()) {
+                    val rid = if (detectedCaps.serverType.isNotBlank()) {
+                        "subsonic:${detectedCaps.serverType.trim().lowercase()}"
+                    } else {
+                        ServerEndpointResolver.fetchSubsonicServerIdentityId(api.base).orEmpty()
+                    }
+                    if (rid.isNotBlank()) backfilledRemoteIds[account.key] = rid
+                }
             }.onFailure { errs[account.key] = NetError.describe(it) }
         }
         // Accounts whose local address failed get one more try over the public address.
@@ -688,15 +728,15 @@ internal class Desk(val file: SessionFile) {
             val attempt = runCatching {
                 when (account.protocol) {
                     "plex" -> {
-                        val key = file.restoredSecret(account.address, account.user) ?: error("no token")
+                        val key = file.restoredSecretForAccount(account) ?: error("no token")
                         Plex(pub, key, account.key).apply { ping() }
                     }
                     "jellyfin" -> {
-                        val key = file.restoredSecret(account.address, account.user) ?: error("no api key")
+                        val key = file.restoredSecretForAccount(account) ?: error("no api key")
                         Jellyfin(pub, key, account.key).apply { ping() }
                     }
                     else -> {
-                        val password = file.restoredSecret(account.address, account.user) ?: error("no password")
+                        val password = file.restoredSecretForAccount(account) ?: error("no password")
                         Subsonic(pub, account.user, password, account.key).apply { ping() }
                     }
                 }
@@ -713,9 +753,37 @@ internal class Desk(val file: SessionFile) {
                 is Jellyfin -> jf[account.key] = client
                 is Plex -> px[account.key] = client
             }
-            caps[account.key] = runCatching { client.capabilities() }.getOrNull()
+            val wanCaps = runCatching { client.capabilities() }.getOrNull()
+            caps[account.key] = wanCaps
             usedAddrs[account.key] = tr("公网", "WAN")
             errs.remove(account.key)
+            if (account.remoteServerId.isBlank()) {
+                val rid = when (client) {
+                    is Plex -> Plex.fetchMachineIdentifier(pub).orEmpty()
+                    is Jellyfin -> Jellyfin.fetchPublicServerId(pub).orEmpty()
+                    is Subsonic -> {
+                        val st = wanCaps?.serverType.orEmpty().trim()
+                        if (st.isNotBlank()) "subsonic:${st.lowercase()}"
+                        else ServerEndpointResolver.fetchSubsonicServerIdentityId(pub).orEmpty()
+                    }
+                    else -> ""
+                }
+                if (rid.isNotBlank()) backfilledRemoteIds[account.key] = rid
+            }
+        }
+        if (backfilledRemoteIds.isNotEmpty() || session.accounts.any { it.serverId.isBlank() }) {
+            updateSession { s ->
+                s.copy(
+                    accounts = s.accounts.map { acc ->
+                        val rid = backfilledRemoteIds[acc.key].orEmpty()
+                        val nextRemote = acc.remoteServerId.ifBlank { rid }
+                        val nextSrv = acc.serverId.ifBlank { acc.effectiveServerId }
+                        if (nextRemote != acc.remoteServerId || nextSrv != acc.serverId) {
+                            acc.copy(remoteServerId = nextRemote, serverId = nextSrv)
+                        } else acc
+                    },
+                )
+            }
         }
         connections = opened
         jellyfinConnections = jf
@@ -1032,7 +1100,13 @@ internal class Desk(val file: SessionFile) {
             if (accounts.isEmpty()) return@withLock SyncCheckResult()
 
             if (connectedKeys().isEmpty()) {
-                runCatching { connectAccountsNow(force = false) }
+                try {
+                    connectAccountsNow(force = false)
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    DiagLogger.warn("Desk.checkServerSyncNow", "Auto connect check failed: ${e.javaClass.simpleName}")
+                }
             }
 
             var checked = 0
@@ -1096,7 +1170,13 @@ internal class Desk(val file: SessionFile) {
 
             if (needPlaylistCheck) {
                 val revBeforePl = remoteRevision.get()
-                runCatching { refreshServerPlaylistsNow() }
+                try {
+                    refreshServerPlaylistsNow()
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    DiagLogger.warn("Desk.checkServerSyncNow", "Playlist refresh failed: ${e.javaClass.simpleName}")
+                }
                 if (remoteRevision.get() != revBeforePl) changed = true
             }
 
@@ -1122,7 +1202,12 @@ internal class Desk(val file: SessionFile) {
                     if (!snapshot.scanning) {
                         serverSyncMutex.withLock {
                             scanAccountNow(accountKey, silent = true)
-                            runCatching { refreshServerPlaylistsNow() }
+                            try {
+                                refreshServerPlaylistsNow()
+                            } catch (c: kotlinx.coroutines.CancellationException) {
+                                throw c
+                            } catch (_: Exception) {
+                            }
                         }
                         return@launch
                     }
@@ -1151,7 +1236,12 @@ internal class Desk(val file: SessionFile) {
                     if (snapshot == null || !snapshot.supportsScanStatus) {
                         serverSyncMutex.withLock {
                             scanAccountNow(accountKey, silent = true)
-                            runCatching { refreshServerPlaylistsNow() }
+                            try {
+                                refreshServerPlaylistsNow()
+                            } catch (c: kotlinx.coroutines.CancellationException) {
+                                throw c
+                            } catch (_: Exception) {
+                            }
                         }
                         serverRefresh++
                         return@launch
@@ -1165,7 +1255,12 @@ internal class Desk(val file: SessionFile) {
                     if (sawScanning || changed || ++idleChecks >= 2) {
                         serverSyncMutex.withLock {
                             scanAccountNow(accountKey, silent = true)
-                            runCatching { refreshServerPlaylistsNow() }
+                            try {
+                                refreshServerPlaylistsNow()
+                            } catch (c: kotlinx.coroutines.CancellationException) {
+                                throw c
+                            } catch (_: Exception) {
+                            }
                         }
                         serverRefresh++
                         return@launch
@@ -1174,7 +1269,12 @@ internal class Desk(val file: SessionFile) {
                 // Fallback final sync after max wait window.
                 serverSyncMutex.withLock {
                     scanAccountNow(accountKey, silent = true)
-                    runCatching { refreshServerPlaylistsNow() }
+                    try {
+                        refreshServerPlaylistsNow()
+                    } catch (c: kotlinx.coroutines.CancellationException) {
+                        throw c
+                    } catch (_: Exception) {
+                    }
                 }
                 serverRefresh++
             } finally {
@@ -1226,9 +1326,13 @@ internal class Desk(val file: SessionFile) {
     /** Returns unified local + connected-server favorites deduplicated by fingerprint. */
     suspend fun allFavoritesSyncedNow(): List<Track> {
         if (session.accounts.any { it.enabled }) {
-            runCatching {
+            try {
                 if (connectedKeys().isEmpty()) connectAccountsNow(force = true)
                 fetchServerFavoritesNow()
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (e: Exception) {
+                DiagLogger.warn("Desk.allFavoritesSyncedNow", "Favorites sync failed: ${e.javaClass.simpleName}")
             }
         }
         return favoritesIn(null).distinctBy { it.fingerprint }
@@ -1649,10 +1753,20 @@ internal class Desk(val file: SessionFile) {
     suspend fun forceScanSingleAccountNow(accountKey: String): Triple<Int, Int, Long> =
         serverSyncMutex.withLock {
             if (!connectedKeys().contains(accountKey)) {
-                runCatching { connectAccountsNow(force = false) }
+                try {
+                    connectAccountsNow(force = false)
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (_: Exception) {
+                }
             }
             scanAccountNow(accountKey, silent = false)
-            runCatching { refreshServerPlaylistsNow() }
+            try {
+                refreshServerPlaylistsNow()
+            } catch (c: kotlinx.coroutines.CancellationException) {
+                throw c
+            } catch (_: Exception) {
+            }
             val songs = accountSongCount(accountKey)
             val albums = accountAlbumCount(accountKey)
             val serverCount = syncRecords[accountKey]?.lastSnapshot?.count ?: -1L
@@ -2585,8 +2699,15 @@ internal class Desk(val file: SessionFile) {
                             uri.toASCIIString()
                         }
                         else -> {
-                            publicContent(uri)
-                            uri.toASCIIString()
+                            val owningAccount = session.accounts.firstOrNull { it.key == song.source }
+                            val allowPrivateLan = owningAccount?.isLanEndpoint == true
+                            val validatedRadio = HttpClients.validateRadioStreamUrl(
+                                song.streamUrl,
+                                allowPrivateLan = allowPrivateLan,
+                            ).toString()
+                            // External radio streams ALWAYS route through the unauthenticated independent
+                            // ExternalRadioStreamProxy (SafePublicDns, zero server credentials/cookies).
+                            externalRadioProxy.register(validatedRadio, allowPrivateLan = allowPrivateLan)
                         }
                     }
                 } else if (song.source.isEmpty()) {
@@ -2643,7 +2764,13 @@ internal class Desk(val file: SessionFile) {
                     if (shouldFadeOut) {
                         val prev = synchronized(this@Desk) { player }
                         if (prev != null) {
-                            runCatching { rampOutputVolume(prev, session.volume, 0, fadeOutMs, fadeId) }
+                            try {
+                                rampOutputVolume(prev, session.volume, 0, fadeOutMs, fadeId)
+                            } catch (c: kotlinx.coroutines.CancellationException) {
+                                throw c
+                            } catch (e: Exception) {
+                                DiagLogger.warnThrottled("desk-fadeout", "Desk", "Fade-out failed: ${e.javaClass.simpleName}")
+                            }
                         }
                     }
                     if (closed || epoch != startEpoch) return@launch
@@ -3272,6 +3399,7 @@ internal class Desk(val file: SessionFile) {
         scanFollowJobs.clear()
         audioCache.cancelInFlight()
         serverStreamProxy.close()
+        externalRadioProxy.close()
         uploadManager.cancelAll()
 
         val gatedClosed = runBlocking {

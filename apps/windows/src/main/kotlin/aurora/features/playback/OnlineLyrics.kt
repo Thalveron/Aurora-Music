@@ -1,43 +1,47 @@
 package aurora.features.playback
 
+import aurora.core.i18n.*
+import aurora.core.logging.*
+import aurora.core.network.*
+import aurora.features.library.*
+import aurora.features.servers.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.IOException
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
-import java.time.Duration
 import kotlin.math.abs
-import aurora.core.i18n.*
-import aurora.core.logging.*
-import aurora.core.network.*
-import aurora.features.library.*
-import aurora.features.servers.*
 
-private val lyricsHttp get() = sharedHttpNoRedirect
 private val lyricsJson = Json { ignoreUnknownKeys = true }
 private val separators = Regex("""[\p{P}\p{Z}\s]""")
 private val location = Regex("""(?i)(://|^file:|^[a-z]:[/\\]|^[/\\]|^\.\.?[/\\]|^~[/\\])""")
 
 @Serializable
 enum class LyricSourceType {
-    NETEASE, LRCLIB, LRCAPI;
+    LRCLIB,
+    GENERIC_JSON,
+    PLAIN_LRC,
+    /** Legacy alias mapped to [PlainTextLrcAdapter] for existing sessions. */
+    LRCAPI,
+    /** Legacy alias mapped to [GenericJsonLyricAdapter] for existing sessions. */
+    NETEASE,
 }
 
 internal fun LyricSourceType.text() = when (this) {
-    LyricSourceType.NETEASE -> tr("网易云音乐", "NetEase Cloud Music")
     LyricSourceType.LRCLIB -> "LRCLIB"
-    LyricSourceType.LRCAPI -> "LrcAPI"
+    LyricSourceType.GENERIC_JSON -> tr("通用 JSON 歌词接口", "Generic JSON LRC")
+    LyricSourceType.PLAIN_LRC -> tr("纯文本 LRC 模板接口", "Plain-text LRC template")
+    LyricSourceType.LRCAPI -> tr("纯文本 LRC 接口", "Plain-text LRC")
+    LyricSourceType.NETEASE -> tr("通用 JSON 歌词接口", "Generic JSON LRC")
 }
 
 @Serializable
@@ -45,28 +49,35 @@ data class LyricSource(
     val id: String,
     val name: String,
     val url: String,
-    val type: LyricSourceType,
+    val type: LyricSourceType = LyricSourceType.LRCLIB,
     val enabled: Boolean = true,
-    /** Built-in sources can be toggled, reordered and tested but never deleted or renamed. */
+    /** Always false in zero-builtin builds; kept for backward session deserialization. */
     val builtIn: Boolean = false,
+    /** Optional HTTP header name carrying the user's DPAPI-encrypted API key (e.g. `X-API-Key`). */
+    val apiKeyHeader: String = "",
+    /** True when an encrypted API key is stored in Windows DPAPI for this source. */
+    val hasApiKey: Boolean = false,
 )
 
-internal val defaultLyricSources: List<LyricSource> = listOf(
-    LyricSource("builtin-netease", "网易云音乐", "https://music.163.com", LyricSourceType.NETEASE, true, true),
-    LyricSource("builtin-lrclib", "LRCLIB", "https://lrclib.net", LyricSourceType.LRCLIB, true, true),
-    LyricSource("builtin-lrcapi", "LrcAPI", "https://api.lrc.cx", LyricSourceType.LRCAPI, true, true),
-)
+/** Zero built-in third-party lyric providers. Users add their own endpoints. */
+internal val defaultLyricSources: List<LyricSource> = emptyList()
 
 internal fun Session.effectiveLyricSources(): List<LyricSource> {
-    if (lyricSources.isNotEmpty()) return lyricSources
-    val migrated = lyricServices
+    val custom = lyricSources.filterNot { it.builtIn }
+    if (custom.isNotEmpty()) return custom
+    return lyricServices
         .mapNotNull { runCatching { normalizeLyricSourceUrl(it) }.getOrNull() }
-        .filterNot { url -> defaultLyricSources.any { it.url.equals(url, ignoreCase = true) } }
         .distinct()
         .mapIndexed { index, url ->
-            LyricSource("legacy-$index", tf("旧歌词源 %d", "Legacy lyric source %d", index + 1), url, LyricSourceType.LRCLIB, true, false)
+            LyricSource(
+                id = "legacy-$index",
+                name = tf("自定义歌词源 %d", "Custom lyric source %d", index + 1),
+                url = url,
+                type = LyricSourceType.LRCLIB,
+                enabled = true,
+                builtIn = false,
+            )
         }
-    return defaultLyricSources + migrated
 }
 
 internal fun List<LyricSource>.enabledLyricSources(): List<LyricSource> = filter { it.enabled }
@@ -79,11 +90,37 @@ internal fun List<LyricSource>.moveLyricSource(id: String, delta: Int): List<Lyr
     return toMutableList().apply { add(to, removeAt(from)) }
 }
 
+/**
+ * Validates and normalizes a user-configured lyric source URL or template URL
+ * (supporting `{title}`, `{artist}`, `{album}`, `{duration}` placeholders).
+ * Public sources strictly require HTTPS; plain HTTP is only allowed for validated private LAN hosts.
+ */
 internal fun normalizeLyricSourceUrl(raw: String): String {
-    val uri = URI(raw.trim().trimEnd('/'))
-    require(uri.scheme == "http" || uri.scheme == "https") { tr("歌词源必须是 http/https 地址", "Lyric source must be an http/https address") }
-    require(!uri.host.isNullOrBlank() && uri.userInfo == null && uri.query == null && uri.fragment == null) {
-        tr("歌词源地址不能包含账号、查询参数或片段", "Lyric source address cannot contain credentials, query parameters or fragments")
+    val trimmed = raw.trim().trimEnd('/')
+    require(trimmed.isNotEmpty() && trimmed.none { it.isISOControl() }) {
+        tr("歌词源地址不能为空", "Lyric source URL must not be blank")
+    }
+    val hasPlaceholders = ExternalTemplateExpander.hasPlaceholders(trimmed)
+    val allowLan = isSourcePrivateLan(trimmed)
+    if (hasPlaceholders) {
+        return ExternalTemplateExpander.normalizeTemplate(trimmed, allowPrivateLan = allowLan)
+    }
+    if (HttpClients.hasRawUserInfoOrNonCanonicalHost(trimmed)) {
+        throw IllegalArgumentException(
+            tr("歌词源地址不能包含账号或非规范主机名", "Lyric source URL cannot contain credentials or non-canonical host"),
+        )
+    }
+    val uri = URI(trimmed)
+    require(uri.scheme == "http" || uri.scheme == "https") {
+        tr("歌词源必须是 http/https 地址", "Lyric source must be an http/https address")
+    }
+    require(!uri.host.isNullOrBlank() && uri.userInfo == null && uri.fragment == null) {
+        tr("歌词源地址不能包含账号或片段", "Lyric source address cannot contain credentials or fragments")
+    }
+    if (!hasPlaceholders) {
+        require(uri.rawQuery == null) {
+            tr("歌词源地址不能包含查询参数（如需自定义查询参数请使用 {title}/{artist} 模板）", "Lyric source base URL cannot contain query parameters (use {title}/{artist} template for custom queries)")
+        }
     }
     require(uri.scheme.equals("https", true) || isPrivateHost(uri.host)) {
         tr("公网歌词源必须使用 HTTPS 地址", "Public lyric sources require HTTPS")
@@ -161,11 +198,24 @@ internal fun scoreLyricCandidate(
     return titleScore + artistScore + durationScore
 }
 
-internal data class LyricsLookup(val title: String, val artist: String, val seconds: Double, val local: Boolean) {
+internal data class LyricsLookup(
+    val title: String,
+    val artist: String,
+    val seconds: Double,
+    val local: Boolean,
+    val album: String = "",
+) {
     private fun normalized(value: String) = if (local) value.lowercase().replace(separators, "")
     else value.lowercase().filter(Char::isLetterOrDigit)
 
-    fun uri(base: String = "https://lrclib.net"): URI =
+    fun toQuery(): LyricQuery = LyricQuery(
+        title = title,
+        artist = artist,
+        album = album,
+        durationMs = (seconds.coerceAtLeast(0.0) * 1000.0).toLong(),
+    )
+
+    fun uri(base: String): URI =
         URI("${base.trimEnd('/')}/api/get?track_name=${encoded(title)}&artist_name=${encoded(artist)}&duration=$seconds")
 
     fun select(json: String): List<Cue> {
@@ -188,7 +238,14 @@ internal data class LyricsLookup(val title: String, val artist: String, val seco
             if (durationMs <= 0 && !track.isPluginTrack) return null
             val cleanTitle = cleanLyricQuery(track.title)
             val cleanArtist = cleanLyricQuery(track.artist)
-            val lookup = LyricsLookup(cleanTitle, cleanArtist, durationMs.coerceAtLeast(0L) / 1000.0, track.source.isEmpty())
+            val cleanAlbum = cleanLyricQuery(track.album)
+            val lookup = LyricsLookup(
+                title = cleanTitle,
+                artist = cleanArtist,
+                seconds = durationMs.coerceAtLeast(0L) / 1000.0,
+                local = track.source.isEmpty(),
+                album = cleanAlbum,
+            )
             if (!allowBlankArtist && (lookup.artist.equals("unknown artist", ignoreCase = true) || lookup.artist == "未知歌手")) return null
             val requiredTags = if (allowBlankArtist && lookup.artist.isBlank()) listOf(lookup.title) else listOf(lookup.title, lookup.artist)
             return lookup.takeIf {
@@ -209,7 +266,7 @@ private data class LyricsRecord(
 )
 
 internal data class NeteaseSong(val id: Long, val name: String, val artist: String, val seconds: Double)
-/** Pure parser used by the NetEase adapter and tests. */
+
 internal fun parseNeteaseSearch(json: String): List<NeteaseSong> {
     val root = runCatching { lyricsJson.parseToJsonElement(json).jsonObject }.getOrNull() ?: return emptyList()
     val songs = root["result"]?.jsonObject?.get("songs")?.jsonArray ?: return emptyList()
@@ -239,134 +296,105 @@ private fun splitPlainLyricsCues(text: String): List<Cue> =
         .map { Cue(-1, it) }
         .toList()
 
-internal fun parseLrcApiBody(body: String): List<Cue> {
-    val text = body.trim()
-    if (text.isEmpty() || text.startsWith("<") || text.startsWith("{") || text.startsWith("[{")) return emptyList()
-    val cues = parseLrc(text)
-    return cues.filter { it.text.isNotBlank() }.ifEmpty {
-        text.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("[") }
-            .map { Cue(-1, it) }
-    }
-}
+internal fun parseLrcApiBody(body: String): List<Cue> =
+    PlainTextLrcAdapter.parseResponse(body, LyricQuery(""))
 
 private data class HttpFetchResult(val body: String? = null, val statusCode: Int = 0, val error: String? = null)
 
-private fun httpGetDetailed(url: String, headers: Map<String, String> = emptyMap()): HttpFetchResult {
+private fun resolveLyricClient(url: String, customClient: OkHttpClient?): OkHttpClient {
+    if (customClient != null) return customClient
+    val isPrivate = runCatching { HttpClients.isPrivateHost(URI(url).host.orEmpty()) }.getOrDefault(false)
+    return if (isPrivate) HttpClients.unauthenticatedLanRadioClient else HttpClients.externalPublicClient(6L)
+}
+
+private fun httpGetDetailed(
+    url: String,
+    apiKeyHeader: String = "",
+    apiKeyValue: String? = null,
+    client: OkHttpClient? = null,
+): HttpFetchResult {
     return try {
-        val uri = publicContent(URI(url))
-        require(uri.scheme.equals("https", ignoreCase = true) || isPrivateHost(uri.host.orEmpty())) {
-            tr("公网歌词源必须使用 HTTPS 地址", "Public lyric sources require HTTPS")
-        }
-        val request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(6))
+        val allowLan = runCatching { HttpClients.isPrivateHost(URI(url).host.orEmpty()) }.getOrDefault(false)
+        val safeUrl = ExternalTemplateExpander.validateSourceEndpointUrl(url, allowPrivateLan = allowLan)
+        val reqBuilder = Request.Builder()
+            .url(safeUrl)
             .header("User-Agent", "AuroraMusic-Windows")
-            .apply { headers.forEach { (k, v) -> header(k, v) } }
-            .GET().build()
-        val response = lyricsHttp.send(request, limitedBytes(2 * 1024 * 1024))
-        val bytes = response.body()
-        val code = response.statusCode()
-        if (code !in 200..299) {
-            HttpFetchResult(statusCode = code, error = "HTTP $code")
-        } else {
-            HttpFetchResult(body = bytes.toString(Charsets.UTF_8), statusCode = code)
+            .get()
+        val cleanHeader = apiKeyHeader.trim()
+        val cleanKey = apiKeyValue?.trim().orEmpty()
+        if (cleanHeader.isNotEmpty() && cleanKey.isNotEmpty() &&
+            cleanHeader.none { it == '\r' || it == '\n' } &&
+            cleanKey.none { it == '\r' || it == '\n' }
+        ) {
+            reqBuilder.header(cleanHeader, cleanKey)
         }
-    } catch (e: java.net.http.HttpTimeoutException) {
-        HttpFetchResult(error = "请求超时")
+        val activeClient = resolveLyricClient(safeUrl, client)
+        activeClient.newCall(reqBuilder.build()).execute().use { response ->
+            val code = response.code
+            if (code !in 200..299) {
+                HttpFetchResult(statusCode = code, error = "HTTP $code")
+            } else {
+                val bytes = HttpClients.readBoundedBytes(response, 2 * 1024 * 1024)
+                HttpFetchResult(body = bytes.toString(Charsets.UTF_8), statusCode = code)
+            }
+        }
+    } catch (_: SocketTimeoutException) {
+        HttpFetchResult(error = tr("请求超时", "Request timed out"))
     } catch (e: Exception) {
-        HttpFetchResult(error = e.localizedMessage ?: e.javaClass.simpleName)
+        HttpFetchResult(error = DiagLogger.redact(e.localizedMessage ?: e.javaClass.simpleName))
     }
 }
 
-private fun httpGet(url: String, headers: Map<String, String> = emptyMap()): String? {
-    val res = httpGetDetailed(url, headers)
-    if (res.error != null) {
-        if (res.statusCode == 404) {
-            DiagLogger.diag("OnlineLyrics.httpGet", "GET not found HTTP 404")
-        } else {
-            DiagLogger.warn("OnlineLyrics.httpGet", "GET failed HTTP ${res.statusCode}")
-        }
-    }
-    return res.body
-}
-
-private fun fetchLrclib(source: LyricSource, lookup: LyricsLookup): List<Cue> {
-    val exact = httpGet(lookup.uri(source.url).toASCIIString())?.let(lookup::select).orEmpty()
-    if (exact.isNotEmpty()) return exact
-
-    val base = source.url.trimEnd('/')
-    val searchBody = httpGet(
-        "$base/api/search?track_name=${encoded(lookup.title)}&artist_name=${encoded(lookup.artist)}"
-    ) ?: return emptyList()
-    val records = runCatching { lyricsJson.decodeFromString<List<LyricsRecord>>(searchBody) }.getOrDefault(emptyList())
-    val best = records
-        .filter { !it.instrumental && (!it.syncedLyrics.isNullOrBlank() || !it.plainLyrics.isNullOrBlank()) }
-        .map { rec ->
-            val score = scoreLyricCandidate(
-                rec.trackName.orEmpty(), rec.artistName.orEmpty(), rec.duration ?: 0.0,
-                lookup.title, lookup.artist, lookup.seconds,
-            ) + if (!rec.syncedLyrics.isNullOrBlank()) 8 else 0
-            rec to score
-        }
-        .filter { it.second >= 68 }
-        .maxByOrNull { it.second }
-        ?.first ?: return emptyList()
-
-    val synced = best.syncedLyrics?.trim()?.takeUnless { it.isEmpty() || it == "null" }?.let(::parseLrc).orEmpty()
-    if (synced.any { it.at >= 0 && it.text.isNotBlank() }) return synced
-    return best.plainLyrics?.trim()?.takeUnless { it.isEmpty() || it == "null" }?.let(::splitPlainLyricsCues).orEmpty()
-}
-
-private fun fetchNetease(source: LyricSource, lookup: LyricsLookup): List<Cue> {
-    val base = source.url.trimEnd('/')
-    val headers = mapOf("Referer" to "https://music.163.com/")
-    val combinedQuery = "${lookup.title} ${lookup.artist}".trim()
-    val search = httpGet(
-        "$base/api/search/get/web?csrf_token=&s=${encoded(combinedQuery)}&type=1&offset=0&total=true&limit=12",
-        headers,
-    ) ?: return emptyList()
-    var songs = parseNeteaseSearch(search)
-    if (songs.isEmpty() && combinedQuery != lookup.title) {
-        val fallbackSearch = httpGet(
-            "$base/api/search/get/web?csrf_token=&s=${encoded(lookup.title)}&type=1&offset=0&total=true&limit=12",
-            headers,
+private fun fetchWithAdapter(
+    source: LyricSource,
+    lookup: LyricsLookup,
+    apiKey: String?,
+    client: OkHttpClient?,
+): List<Cue> {
+    val adapter = LyricProviderAdapterRegistry.adapterFor(source.type)
+    val query = lookup.toQuery()
+    val urls = adapter.buildRequestUrls(source, query)
+    for (url in urls) {
+        val res = httpGetDetailed(
+            url = url,
+            apiKeyHeader = source.apiKeyHeader,
+            apiKeyValue = apiKey,
+            client = client,
         )
-        if (fallbackSearch != null) songs = parseNeteaseSearch(fallbackSearch)
-    }
-    val ranked = songs.map { song ->
-        song to scoreLyricCandidate(song.name, song.artist, song.seconds, lookup.title, lookup.artist, lookup.seconds)
-    }.filter { it.second >= 65 }.sortedByDescending { it.second }
-
-    for ((candidate, _) in ranked.take(3)) {
-        val body = httpGet("$base/api/song/lyric?id=${candidate.id}&lv=1&kv=1&tv=-1", headers) ?: continue
-        val lrc = parseNeteaseLyric(body) ?: continue
-        val cues = parseLrc(lrc).filter { it.text.isNotBlank() }
+        if (res.error != null) {
+            if (res.statusCode == 404) {
+                DiagLogger.diag("OnlineLyrics.httpGet", "GET not found HTTP 404")
+            } else {
+                DiagLogger.warn("OnlineLyrics.httpGet", "GET failed HTTP ${res.statusCode}")
+            }
+            continue
+        }
+        val body = res.body.orEmpty()
+        if (body.isBlank()) continue
+        val cues = adapter.parseResponse(body, query)
         if (cues.isNotEmpty()) return cues
     }
     return emptyList()
 }
 
-private fun fetchLrcApi(source: LyricSource, lookup: LyricsLookup): List<Cue> {
-    val base = source.url.trimEnd('/')
-    val endpoint = if (base.endsWith("/lyrics")) base else "$base/lyrics"
-    val body = httpGet("$endpoint?title=${encoded(lookup.title)}&artist=${encoded(lookup.artist)}") ?: return emptyList()
-    return parseLrcApiBody(body)
-}
-
-private fun fetch(source: LyricSource, lookup: LyricsLookup): List<Cue> = when (source.type) {
-    LyricSourceType.LRCLIB -> fetchLrclib(source, lookup)
-    LyricSourceType.NETEASE -> fetchNetease(source, lookup)
-    LyricSourceType.LRCAPI -> fetchLrcApi(source, lookup)
-}
-
-internal suspend fun onlineLyrics(track: Track, durationMs: Long, sources: List<LyricSource>): List<Cue> {
-    val lookup = LyricsLookup.from(track, durationMs) ?: return emptyList()
+internal suspend fun onlineLyrics(
+    track: Track,
+    durationMs: Long,
+    sources: List<LyricSource>,
+    apiKeyProvider: (String) -> String? = { null },
+    client: OkHttpClient? = null,
+): List<Cue> {
     val enabled = sources.filter { it.enabled }
+    if (enabled.isEmpty()) return emptyList()
+    val lookup = LyricsLookup.from(track, durationMs) ?: return emptyList()
     for (source in enabled) {
         val lines = try {
+            val apiKey = if (source.apiKeyHeader.isNotBlank()) apiKeyProvider(source.id) else null
             val result = withTimeoutOrNull(6500) {
-                runInterruptible(Dispatchers.IO) { fetch(source, lookup) }
+                runInterruptible(Dispatchers.IO) { fetchWithAdapter(source, lookup, apiKey, client) }
             }
             if (result == null) {
-                DiagLogger.warn("OnlineLyrics", "Source timeout: ${source.name} (${source.url}) track=${track.title}")
+                DiagLogger.warn("OnlineLyrics", "Source timeout: ${source.name} track=${track.title}")
                 emptyList()
             } else {
                 result
@@ -374,7 +402,7 @@ internal suspend fun onlineLyrics(track: Track, durationMs: Long, sources: List<
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            DiagLogger.warn("OnlineLyrics", "Source failed: ${source.name} (${source.url}) err=${e.message}")
+            DiagLogger.warn("OnlineLyrics", "Source failed: ${source.name} err=${DiagLogger.redact(e.message.orEmpty())}")
             emptyList()
         }
         if (lines.isNotEmpty()) return lines
@@ -382,49 +410,51 @@ internal suspend fun onlineLyrics(track: Track, durationMs: Long, sources: List<
     return emptyList()
 }
 
-/** A real request against the configured source; used by the per-source test button. */
-internal suspend fun testLyricSource(source: LyricSource): String {
+/** Connectivity test for one user-configured [LyricSource] using its [LyricProviderAdapter]. */
+internal suspend fun testLyricSource(
+    source: LyricSource,
+    apiKey: String? = null,
+    client: OkHttpClient? = null,
+): String {
     val cleanUrl = runCatching { normalizeLyricSourceUrl(source.url) }.getOrElse { e ->
         DiagLogger.warn("OnlineLyrics.test", "Invalid source URL")
-        return tr("连接失败：", "Connection failed: ") + (e.message ?: "URL 格式无效")
+        return tr("连接失败：", "Connection failed: ") + DiagLogger.redact(e.message ?: "URL 格式无效")
     }
     val safeSource = source.copy(url = cleanUrl)
-    val sample = when (safeSource.type) {
-        LyricSourceType.LRCLIB -> LyricsLookup("Bohemian Rhapsody", "Queen", 355.0, false)
-        LyricSourceType.NETEASE -> LyricsLookup("海阔天空", "Beyond", 326.0, true)
-        LyricSourceType.LRCAPI -> LyricsLookup("海阔天空", "Beyond", 326.0, true)
-    }
+    val sample = LyricsLookup("Bohemian Rhapsody", "Queen", 355.0, false, album = "A Night at the Opera")
+    val adapter = LyricProviderAdapterRegistry.adapterFor(safeSource.type)
     return try {
-        val probeUrl = when (safeSource.type) {
-            LyricSourceType.LRCLIB -> sample.uri(safeSource.url).toASCIIString()
-            LyricSourceType.NETEASE -> "${safeSource.url}/api/search/get/web?csrf_token=&s=${encoded("${sample.title} ${sample.artist}")}&type=1&offset=0&total=true&limit=3"
-            LyricSourceType.LRCAPI -> {
-                val ep = if (safeSource.url.endsWith("/lyrics")) safeSource.url else "${safeSource.url}/lyrics"
-                "$ep?title=${encoded(sample.title)}&artist=${encoded(sample.artist)}"
+        val probeUrls = adapter.buildRequestUrls(safeSource, sample.toQuery())
+        val firstUrl = probeUrls.firstOrNull()
+            ?: return tr("连接失败：无法构建请求地址", "Connection failed: could not build request URL")
+        val probe = withTimeoutOrNull(8000) {
+            runInterruptible(Dispatchers.IO) {
+                httpGetDetailed(
+                    url = firstUrl,
+                    apiKeyHeader = safeSource.apiKeyHeader,
+                    apiKeyValue = apiKey,
+                    client = client,
+                )
             }
         }
-        val probeHeaders = if (safeSource.type == LyricSourceType.NETEASE) mapOf("Referer" to "https://music.163.com/") else emptyMap()
-        val probe = withTimeoutOrNull(8000) {
-            runInterruptible(Dispatchers.IO) { httpGetDetailed(probeUrl, probeHeaders) }
-        }
         if (probe == null) {
-            DiagLogger.warn("OnlineLyrics.test", "Timeout testing ${safeSource.name} ($cleanUrl)")
+            DiagLogger.warn("OnlineLyrics.test", "Timeout testing ${safeSource.name}")
             return tr("连接失败：请求超时", "Connection failed: request timed out")
         }
         if (probe.error != null) {
-            DiagLogger.warn("OnlineLyrics.test", "HTTP/network error testing ${safeSource.name} ($cleanUrl): ${probe.error}")
+            DiagLogger.warn("OnlineLyrics.test", "HTTP/network error testing ${safeSource.name}: ${probe.error}")
             return tr("连接失败：", "Connection failed: ") + probe.error
         }
         val lines = withTimeoutOrNull(8000) {
-            runInterruptible(Dispatchers.IO) { fetch(safeSource, sample) }
+            runInterruptible(Dispatchers.IO) { fetchWithAdapter(safeSource, sample, apiKey, client) }
         }.orEmpty()
         if (lines.isEmpty()) tr("连接成功，但返回格式无法解析或样本无歌词", "Connected, but response could not be parsed or returned no lyrics")
         else tf("连接成功，样本返回 %d 行歌词", "Connected; sample returned %d lines", lines.size)
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (e: Exception) {
-        DiagLogger.error("OnlineLyrics.test", "Unexpected error testing ${safeSource.name} ($cleanUrl)", e)
-        tr("连接失败：", "Connection failed: ") + (e.localizedMessage ?: e.javaClass.simpleName)
+        DiagLogger.error("OnlineLyrics.test", "Unexpected error testing ${safeSource.name}", e)
+        tr("连接失败：", "Connection failed: ") + DiagLogger.redact(e.localizedMessage ?: e.javaClass.simpleName)
     }
 }
 
@@ -451,12 +481,54 @@ internal fun Session.withTrackLyrics(track: Track, enabled: Boolean): Session {
 
 internal data class LyricResult(val cues: List<Cue>, val online: Boolean)
 
+/**
+ * Resolves track lyrics with server/local lyrics taking priority by default:
+ * - When [preferOnline] is true (user explicitly requested online-first): tries [online] first,
+ *   then falls back to [original].
+ * - When [preferOnline] is false: tries [original] (server/local) FIRST; only if missing AND
+ *   [fallbackToOnlineWhenMissing] is true (user configured external sources) falls back to [online].
+ */
 internal suspend fun resolveTrackLyrics(
-    preferOnline: Boolean, online: suspend () -> List<Cue>, original: () -> List<Cue>
+    preferOnline: Boolean,
+    online: suspend () -> List<Cue>,
+    fallbackToOnlineWhenMissing: Boolean = false,
+    original: () -> List<Cue>,
 ): LyricResult {
     if (preferOnline) {
-        val found = try { online() } catch (e: CancellationException) { throw e } catch (_: Exception) { emptyList() }
+        val found = try {
+            online()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            DiagLogger.warn("OnlineLyrics.resolve", "Online lyrics lookup failed: ${e.javaClass.simpleName}")
+            emptyList()
+        }
         if (found.isNotEmpty()) return LyricResult(found, true)
+        val local = try {
+            original()
+        } catch (e: Exception) {
+            DiagLogger.warn("OnlineLyrics.resolve", "Original lyrics fallback failed: ${e.javaClass.simpleName}")
+            emptyList()
+        }
+        return LyricResult(local, false)
     }
-    return LyricResult(runCatching { original() }.getOrDefault(emptyList()), false)
+
+    val nativeCues = try {
+        original()
+    } catch (e: Exception) {
+        DiagLogger.warn("OnlineLyrics.resolve", "Original lyrics read failed: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+    if (nativeCues.isNotEmpty() || !fallbackToOnlineWhenMissing) {
+        return LyricResult(nativeCues, false)
+    }
+    val fallbackCues = try {
+        online()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        DiagLogger.warn("OnlineLyrics.resolve", "External lyric fallback failed: ${e.javaClass.simpleName}")
+        emptyList()
+    }
+    return if (fallbackCues.isNotEmpty()) LyricResult(fallbackCues, true) else LyricResult(emptyList(), false)
 }

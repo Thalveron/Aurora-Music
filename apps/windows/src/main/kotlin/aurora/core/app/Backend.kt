@@ -104,7 +104,8 @@ internal class BackendContext(
 
     fun coverCacheKey(track: Track): String =
         if (track.source.isNotBlank() && track.coverId.isNotBlank()) {
-            "cover:${track.source}|${track.coverId}"
+            val serverId = desk.session.accounts.firstOrNull { it.key == track.source }?.effectiveServerId ?: track.source
+            ServerScopedId.scopedCoverCacheKey(serverId, track)
         } else {
             track.key
         }
@@ -126,6 +127,30 @@ internal class BackendContext(
         return chosen.map { it.key }
     }
 
+    private val shuttingDown = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun shutdownAll() {
+        if (!shuttingDown.compareAndSet(false, true)) return
+        runCatching { pairingHost?.close() }
+        pairingHost = null
+        pendingPairings.clear()
+        runCatching { cancelPendingPluginPlay() }
+        runCatching { togetherRemote.setDiscoveryActive(false) }
+        runCatching { togetherRemote.leaveRoom() }
+        runCatching { togetherRemote.shutdown() }
+        runCatching { together.leave() }
+        runCatching { lyricsScope.cancel() }
+        runCatching { togetherScope.cancel() }
+        runCatching { pluginScope.cancel() }
+        runCatching { ioScope.cancel() }
+        runCatching { coverExecutor.shutdownNow() }
+        runCatching { plugins.close() }
+        runCatching { desk.save(force = true) }
+        runCatching { desk.close() }
+        runCatching { out.flush() }
+        runCatching { DiagLogger.flush() }
+    }
+
     fun requestCover(track: Track?, force: Boolean = false, preserveCurrentCover: Boolean = false) {
         if (track == null) {
             coverKey.set("")
@@ -139,18 +164,7 @@ internal class BackendContext(
             coverPath.set("")
         }
         val key = track.key
-        coverExecutor.submit {
-            val path = try {
-                coverFor(track, px = 640)
-            } catch (t: Throwable) {
-                val safeSource = DiagLogger.redactSource(track.source)
-                DiagLogger.warnThrottled(
-                    "Cover.requestCover",
-                    "req|$safeSource|${t.javaClass.simpleName}",
-                    "requestCover failed source=$safeSource: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
-                )
-                ""
-            }
+        resolveCoverAsync(track, px = 640) { path ->
             if (coverKey.get() == key) {
                 if (path.isNotEmpty() || !preserveCurrentCover) {
                     val prev = coverPath.get()
@@ -469,9 +483,9 @@ internal class BackendContext(
         val stationsByUrl = desk.session.stations.filter { it.streamUrl.isNotBlank() }.associateBy { it.streamUrl }
 
         val byKey = HashMap<String, Track>(livePool.size)
-        val byId = HashMap<String, Track>(livePool.size)
-        val byTitleArtist = HashMap<Pair<String, String>, Track>()
-        val byAlbum = HashMap<Pair<String, String>, Track>()
+        val byId = HashMap<Pair<String, String>, Track>(livePool.size)
+        val byTitleArtist = HashMap<Triple<String, String, String>, Track>()
+        val byAlbum = HashMap<Triple<String, String, String>, Track>()
 
         fun preferLive(existing: Track?, candidate: Track): Track {
             if (existing == null) return candidate
@@ -486,18 +500,19 @@ internal class BackendContext(
         for (lt in livePool) {
             byKey[lt.key] = preferLive(byKey[lt.key], lt)
             if (lt.id.isNotBlank()) {
-                byId[lt.id] = preferLive(byId[lt.id], lt)
+                val idKey = lt.source to lt.id
+                byId[idKey] = preferLive(byId[idKey], lt)
             }
             val normT = lt.title.trim().lowercase()
             val normA = lt.artist.trim().lowercase()
             if (normT.isNotEmpty()) {
-                val ta = normT to normA
+                val ta = Triple(lt.source, normT, normA)
                 byTitleArtist[ta] = preferLive(byTitleArtist[ta], lt)
             }
             val normAlb = lt.album.trim().lowercase()
             if (normAlb.isNotEmpty() && hasDirectCoverHint(lt)) {
                 val effArt = lt.albumArtist.ifBlank { lt.artist }.trim().lowercase()
-                val albKey = normAlb to effArt
+                val albKey = Triple(lt.source, normAlb, effArt)
                 byAlbum[albKey] = preferLive(byAlbum[albKey], lt)
             }
         }
@@ -532,14 +547,17 @@ internal class BackendContext(
             }
             if (livePool.isEmpty()) return@map t
             val live = byKey[t.key]
-                ?: t.id.takeIf { it.isNotBlank() }?.let { byId[it] }
+                ?: t.id.takeIf { it.isNotBlank() }?.let { byId[t.source to it] }
                 ?: t.title.trim().lowercase().takeIf { it.isNotEmpty() }?.let { nt ->
-                    byTitleArtist[nt to t.artist.trim().lowercase()]
+                    val na = t.artist.trim().lowercase()
+                    byTitleArtist[Triple(t.source, nt, na)]
+                        ?: if (t.source.isNotEmpty()) byTitleArtist[Triple("", nt, na)] else null
                 }
             val merged = if (live != null) {
+                val sameSource = live.source == t.source
                 t.copy(
-                    coverId = t.coverId.ifBlank { live.coverId },
-                    artworkUrl = t.artworkUrl.ifBlank { live.artworkUrl },
+                    coverId = if (t.coverId.isNotBlank() || !sameSource) t.coverId else live.coverId,
+                    artworkUrl = if (t.artworkUrl.isNotBlank() || (!sameSource && live.source.isNotEmpty())) t.artworkUrl else live.artworkUrl,
                     album = t.album.ifBlank { live.album },
                     artist = t.artist.ifBlank { live.artist },
                     albumArtist = t.albumArtist.ifBlank { live.albumArtist },
@@ -550,7 +568,7 @@ internal class BackendContext(
             }
             if (merged.coverId.isBlank() && merged.artworkUrl.isBlank() && merged.album.isNotBlank()) {
                 val effArt = merged.albumArtist.ifBlank { merged.artist }.trim().lowercase()
-                val albPeer = byAlbum[merged.album.trim().lowercase() to effArt]
+                val albPeer = byAlbum[Triple(merged.source, merged.album.trim().lowercase(), effArt)]
                 if (albPeer != null && albPeer.source == merged.source) {
                     merged.copy(
                         coverId = merged.coverId.ifBlank { albPeer.coverId },
@@ -565,7 +583,7 @@ internal class BackendContext(
         }
     }
 
-    private fun collectCoverFallbackCandidates(track: Track): List<Track> {
+    internal fun collectCoverFallbackCandidates(track: Track): List<Track> {
         val livePool = desk.library + desk.remoteTracks() + desk.serverSupplementalTracks.values
         if (livePool.isEmpty()) return emptyList()
 
@@ -581,9 +599,10 @@ internal class BackendContext(
         val albumPeers = ArrayList<Track>()
 
         for (cand in livePool) {
+            if (cand.source != track.source && cand.source.isNotEmpty()) continue
             if (cand.key == track.key && cand.coverId == track.coverId && cand.artworkUrl == track.artworkUrl) continue
             when {
-                cand.key == track.key || (track.id.isNotBlank() && cand.id == track.id) -> exactOrId += cand
+                cand.key == track.key || (track.id.isNotBlank() && cand.source == track.source && cand.id == track.id) -> exactOrId += cand
                 targetGroup.isNotEmpty() && TrackVersions.groupKey(cand) == targetGroup -> versionSiblings += cand
                 normTitle.isNotEmpty() && cand.title.trim().lowercase() == normTitle
                     && (normArtist.isEmpty() || cand.artist.trim().lowercase() == normArtist) -> titleArtistPeers += cand
@@ -620,58 +639,103 @@ internal class BackendContext(
         return ordered
     }
 
-    /**
-     * Unified global cover resolver shared by all pages (Home, ListeningStats, RecentPlays,
-     * Music Servers, Local Library, Playlists, Album Detail, and NowPlaying):
-     * 1. Direct cache / live cover (embedded/sidecar/server coverArt/direct artworkUrl)
-     * 2. User online-matched per-track cover cache (SHA-256(track.key))
-     * 3. Live library & server index fallback (exact key/id -> normalized title+artist -> same album)
-     * 4. Multi-version sibling cover reuse (TrackVersions.groupKey)
-     * 5. Returns "" only when all tiers miss.
-     */
-    fun coverFor(track: Track, px: Int = 320): String {
-        val canonical = coverCacheKey(track)
+    internal fun fastCachedCoverPath(track: Track, canonical: String = coverCacheKey(track)): String {
         existingCoverPath(canonical).takeIf { it.isNotEmpty() }?.let { return it }
         existingCoverPath(track.key).takeIf { it.isNotEmpty() }?.let { matchedPath ->
             scopeCoverCache[canonical] = matchedPath
             return matchedPath
         }
+        return ""
+    }
+
+    private fun computeCoverNow(track: Track, canonical: String, px: Int): String {
+        val file = coverCacheFile(canonical)
+        return try {
+            val directBytes = togetherRemote.fetchGuestCoverIfMatching(track.key)
+                ?: runBlocking { loadCoverBytes(desk, track, px) }
+            if (directBytes != null && directBytes.isNotEmpty()) {
+                persistCoverBytes(file, directBytes).also { scopeCoverCache[canonical] = it }
+            } else {
+                resolveFallbackCover(track, canonical, file, px)
+            }
+        } catch (t: Throwable) {
+            val safeSource = DiagLogger.redactSource(track.source)
+            val safeId = if (track.source.isEmpty()) File(track.id).name else track.coverId.ifBlank { track.id }
+            DiagLogger.warnThrottled(
+                "Cover.coverFor",
+                "coverFor|$safeSource|$safeId|${t.javaClass.simpleName}",
+                "coverFor failed source=$safeSource id=$safeId: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
+            )
+            ""
+        }
+    }
+
+    /**
+     * Non-blocking cover resolution:
+     * 1. Fast-hits `existingCoverPath` synchronously on caller thread without executor submission.
+     * 2. Deduplicates concurrent requests via `coverInFlight.whenComplete` so duplicate requests
+     *    never block `coverExecutor` worker threads waiting on `.get(25s)`.
+     */
+    fun resolveCoverAsync(track: Track, px: Int = 320, onResolved: (String) -> Unit) {
+        val canonical = coverCacheKey(track)
+        val fast = fastCachedCoverPath(track, canonical)
+        if (fast.isNotEmpty()) {
+            onResolved(fast)
+            return
+        }
 
         val created = java.util.concurrent.CompletableFuture<String>()
         val existing = coverInFlight.putIfAbsent(canonical, created)
         if (existing != null) {
-            return try {
-                existing.get(25, java.util.concurrent.TimeUnit.SECONDS)
-            } catch (t: Throwable) {
-                DiagLogger.warnThrottled(
-                    "Cover.coverFor",
-                    "await|$canonical|${t.javaClass.simpleName}",
-                    "coverFor in-flight wait failed: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
-                )
-                ""
+            existing.whenComplete { path, err ->
+                if (err != null) {
+                    DiagLogger.warnThrottled(
+                        "Cover.resolveAsync",
+                        "await|$canonical|${err.javaClass.simpleName}",
+                        "cover in-flight callback failed: ${err.javaClass.simpleName}: ${err.message.orEmpty()}",
+                    )
+                }
+                onResolved(path.orEmpty())
             }
+            return
+        }
+
+        created.whenComplete { path, _ -> onResolved(path.orEmpty()) }
+        try {
+            coverExecutor.submit {
+                var resolved = ""
+                try {
+                    resolved = fastCachedCoverPath(track, canonical).ifEmpty {
+                        computeCoverNow(track, canonical, px)
+                    }
+                } finally {
+                    coverInFlight.remove(canonical, created)
+                    created.complete(resolved)
+                }
+            }
+        } catch (rej: Throwable) {
+            coverInFlight.remove(canonical, created)
+            created.complete("")
+        }
+    }
+
+    /**
+     * Unified global cover resolver shared by all pages (Home, ListeningStats, RecentPlays,
+     * Music Servers, Local Library, Playlists, Album Detail, and NowPlaying).
+     * Callers on IPC / playback paths should prefer [resolveCoverAsync] so `coverExecutor` threads never block.
+     */
+    fun coverFor(track: Track, px: Int = 320): String {
+        val canonical = coverCacheKey(track)
+        fastCachedCoverPath(track, canonical).takeIf { it.isNotEmpty() }?.let { return it }
+
+        val created = java.util.concurrent.CompletableFuture<String>()
+        val existing = coverInFlight.putIfAbsent(canonical, created)
+        if (existing != null) {
+            return existing.getNow("")
         }
 
         return try {
-            val file = coverCacheFile(canonical)
-            val resolved = try {
-                val directBytes = togetherRemote.fetchGuestCoverIfMatching(track.key)
-                    ?: runBlocking { loadCoverBytes(desk, track, px) }
-                if (directBytes != null && directBytes.isNotEmpty()) {
-                    persistCoverBytes(file, directBytes).also { scopeCoverCache[canonical] = it }
-                } else {
-                    resolveFallbackCover(track, canonical, file, px)
-                }
-            } catch (t: Throwable) {
-                val safeSource = DiagLogger.redactSource(track.source)
-                val safeId = if (track.source.isEmpty()) File(track.id).name else track.coverId.ifBlank { track.id }
-                DiagLogger.warnThrottled(
-                    "Cover.coverFor",
-                    "coverFor|$safeSource|$safeId|${t.javaClass.simpleName}",
-                    "coverFor failed source=$safeSource id=$safeId: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
-                )
-                ""
-            }
+            val resolved = computeCoverNow(track, canonical, px)
             created.complete(resolved)
             resolved
         } finally {
@@ -729,7 +793,16 @@ internal class BackendContext(
         }
         val cacheDir = desk.showSignal.parentFile.toPath().resolve("online-artwork")
         val bytes = try {
-            runBlocking { OnlineArtwork.find(track, effectiveDurationMs, cacheDir, bypassMissCache = true) }
+            runBlocking {
+                OnlineArtwork.find(
+                    song = track,
+                    duration = effectiveDurationMs,
+                    cache = cacheDir,
+                    sources = desk.session.coverSources,
+                    apiKeyProvider = { id -> desk.file.restoredExternalApiKey("cover", id) },
+                    bypassMissCache = true,
+                )
+            }
         } catch (t: Throwable) {
             DiagLogger.warnThrottled(
                 "Cover.matchSingle",
@@ -1050,7 +1123,7 @@ internal class BackendContext(
         put("durationMs", episode.durationMs)
     }
 
-    fun radioMineJson(req: Int): String {
+    fun radioMineJson(req: Int, error: String? = null, importedCount: Int? = null): String {
         val stations = desk.session.stations.map { track ->
             buildJsonObject {
                 put("id", track.id)
@@ -1072,6 +1145,8 @@ internal class BackendContext(
                 desk.session.favoritePodcasts.forEach { add(radioShowJson(it)) }
             })
             put("episodes", buildJsonArray { })
+            if (importedCount != null) put("importedCount", importedCount)
+            if (!error.isNullOrBlank()) put("error", error)
         }.toString()
     }
 
@@ -1170,9 +1245,10 @@ internal class BackendContext(
         return payload.toString()
     }
 
-    fun settingsStateJson(req: Int, s: Session): String = buildJsonObject {
+    fun settingsStateJson(req: Int, s: Session, error: String? = null): String = buildJsonObject {
         put("type", "settingsState")
         put("req", req)
+        if (!error.isNullOrBlank()) put("error", error)
         put("autoNextOnError", s.autoNextOnError)
         put("bitrate", s.bitrate)
         put("format", s.format)
@@ -1242,6 +1318,35 @@ internal class BackendContext(
                     put("type", source.type.name)
                     put("enabled", source.enabled)
                     put("builtIn", source.builtIn)
+                    put("apiKeyHeader", source.apiKeyHeader)
+                    put("hasApiKey", source.hasApiKey)
+                })
+            }
+        })
+        put("coverSources", buildJsonArray {
+            desk.session.coverSources.forEach { source ->
+                add(buildJsonObject {
+                    put("id", source.id)
+                    put("name", source.name)
+                    put("url", source.url)
+                    put("type", source.type.name)
+                    put("enabled", source.enabled)
+                    put("secondaryUrl", source.secondaryUrl)
+                    put("apiKeyHeader", source.apiKeyHeader)
+                    put("hasApiKey", source.hasApiKey)
+                })
+            }
+        })
+        put("radioSources", buildJsonArray {
+            desk.session.radioSources.forEach { source ->
+                add(buildJsonObject {
+                    put("id", source.id)
+                    put("name", source.name)
+                    put("url", source.url)
+                    put("type", source.type.name)
+                    put("enabled", source.enabled)
+                    put("priority", source.priority)
+                    put("stationCount", source.stationCount)
                 })
             }
         })
@@ -1354,51 +1459,189 @@ internal class BackendContext(
                         }.getOrDefault(RadioCategory.SLEEP)
                         val query = text(command, "query").orEmpty()
                         val limit = (number(command, "limit") ?: 40).coerceIn(1, 80)
-                        Thread({
-                            val stations = runCatching {
-                                runBlocking { DiscoverApi.stations(category, query, 0, limit) }
-                            }.getOrDefault(emptyList())
-                            val shows = runCatching {
-                                runBlocking { DiscoverApi.podcasts(category, query, limit) }
-                            }.getOrDefault(emptyList())
+                        val configuredSources = desk.session.radioSources
+                        ioScope.launch(Dispatchers.IO) {
+                            val stations = try {
+                                DiscoverApi.stations(category, query, 0, limit, sources = configuredSources)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                DiagLogger.warn("Radio.discover", "Discover stations failed: ${e.javaClass.simpleName}: ${e.message}")
+                                emptyList()
+                            }
+                            val shows = try {
+                                DiscoverApi.podcasts(category, query, limit)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                DiagLogger.warn("Radio.discover", "Discover podcasts failed: ${e.javaClass.simpleName}: ${e.message}")
+                                emptyList()
+                            }
                             sendRadio(req, stations, shows)
-                        }, "aurora-radio-discover").apply { isDaemon = true; start() }
+                        }
+                    }
+                    "sources" -> send(settingsStateJson(req, desk.session))
+                    "addSource" -> {
+                        val rawUrl = text(command, "url").orEmpty().trim()
+                        val name = text(command, "name").orEmpty().trim()
+                        val type = runCatching {
+                            RadioSourceType.valueOf((text(command, "type") ?: "RADIO_BROWSER_API").uppercase())
+                        }.getOrDefault(RadioSourceType.RADIO_BROWSER_API)
+                        var errMsg: String? = null
+                        if (rawUrl.isBlank()) {
+                            errMsg = tr("请输入电台源 HTTPS 地址", "Please enter an HTTPS radio source URL")
+                        } else {
+                            try {
+                                val cleanUrl = HttpClients.validatePublicHttpsUrl(rawUrl, resolveDns = false).toString()
+                                val src = RadioSource(
+                                    id = text(command, "id")?.takeIf { it.isNotBlank() }
+                                        ?: ("radio-src-" + java.util.UUID.randomUUID().toString().take(8)),
+                                    name = name.ifBlank { cleanUrl },
+                                    url = cleanUrl,
+                                    type = type,
+                                    enabled = true,
+                                    priority = desk.session.radioSources.size,
+                                )
+                                desk.updateSession { s ->
+                                    s.copy(radioSources = s.radioSources.filterNot { it.id == src.id } + src)
+                                }
+                            } catch (e: Exception) {
+                                DiagLogger.warn("Radio.addSource", "Rejected radio source URL: ${e.javaClass.simpleName}: ${DiagLogger.redact(e.message.orEmpty())}")
+                                errMsg = localizedRadioUrlError(e)
+                            }
+                        }
+                        send(settingsStateJson(req, desk.session, error = errMsg))
+                    }
+                    "removeSource" -> {
+                        val id = text(command, "id").orEmpty()
+                        desk.updateSession { s -> s.copy(radioSources = s.radioSources.filterNot { it.id == id }) }
+                        send(settingsStateJson(req, desk.session))
+                    }
+                    "toggleSource" -> {
+                        val id = text(command, "id").orEmpty()
+                        val enabled = command["enabled"]?.jsonPrimitive?.booleanOrNull ?: true
+                        desk.updateSession { s ->
+                            s.copy(radioSources = s.radioSources.map { if (it.id == id) it.copy(enabled = enabled) else it })
+                        }
+                        send(settingsStateJson(req, desk.session))
+                    }
+                    "testSource" -> {
+                        val rawUrl = text(command, "url").orEmpty().trim()
+                        val name = text(command, "name").orEmpty().trim()
+                        val type = runCatching {
+                            RadioSourceType.valueOf((text(command, "type") ?: "RADIO_BROWSER_API").uppercase())
+                        }.getOrDefault(RadioSourceType.RADIO_BROWSER_API)
+                        ioScope.launch(Dispatchers.IO) {
+                            val (ok, msg) = if (rawUrl.isBlank()) {
+                                false to tr("请输入电台源 HTTPS 地址", "Please enter an HTTPS radio source URL")
+                            } else {
+                                try {
+                                    HttpClients.validatePublicHttpsUrl(rawUrl, resolveDns = false)
+                                    val src = RadioSource(id = "test", name = name, url = rawUrl, type = type, enabled = true)
+                                    DiscoverApi.testRadioSource(src)
+                                } catch (ce: kotlinx.coroutines.CancellationException) {
+                                    throw ce
+                                } catch (e: Exception) {
+                                    false to localizedRadioUrlError(e)
+                                }
+                            }
+                            send(buildJsonObject {
+                                put("type", "done")
+                                put("req", req)
+                                put("ok", ok)
+                                put("message", msg)
+                            }.toString())
+                        }
+                    }
+                    "importFile" -> {
+                        val path = text(command, "path").orEmpty().trim()
+                        ioScope.launch(Dispatchers.IO) {
+                            var errMsg: String? = null
+                            var addedCount = 0
+                            try {
+                                val file = File(path)
+                                if (path.isBlank() || !file.isFile) {
+                                    errMsg = tr("所选导入文件不存在或无法读取", "Selected import file does not exist or cannot be read")
+                                } else {
+                                    val imported = DiscoverApi.importLocalFile(file)
+                                    if (imported.isEmpty()) {
+                                        errMsg = tr("未在文件中解析到有效的公网 HTTPS 电台地址", "No valid public HTTPS radio stream URLs were found in the file")
+                                    } else {
+                                        val tracks = imported.map { it.toTrack() }
+                                        val existingUrls = desk.session.stations.mapTo(HashSet()) { it.streamUrl.lowercase() }
+                                        val added = tracks.filter { existingUrls.add(it.streamUrl.lowercase()) }
+                                        addedCount = added.size
+                                        if (added.isNotEmpty()) {
+                                            desk.updateSession { s -> s.copy(stations = s.stations + added) }
+                                        }
+                                    }
+                                }
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                DiagLogger.warn("Radio.importFile", "Import failed: ${e.javaClass.simpleName}: ${DiagLogger.redact(e.message.orEmpty())}")
+                                errMsg = localizedRadioUrlError(e)
+                            }
+                            send(radioMineJson(req, error = errMsg, importedCount = addedCount))
+                        }
                     }
                     "mine" -> send(radioMineJson(req))
                     "addStation" -> {
-                        val url = text(command, "url").orEmpty()
-                        val name = text(command, "name").orEmpty()
-                        if (url.isNotBlank() && name.isNotBlank()) {
-                            val station = RadioStation(
-                                id = url, name = name, url = url,
-                                artworkUrl = text(command, "artworkUrl").orEmpty(),
-                                tags = text(command, "tags").orEmpty(),
-                            )
-                            val track = station.toTrack()
-                            val current = desk.session
-                            desk.update(current.copy(stations =
-                                (current.stations.filterNot { it.streamUrl == url } + track)))
+                        val rawUrl = text(command, "url").orEmpty().trim()
+                        val name = text(command, "name").orEmpty().trim()
+                        var errMsg: String? = null
+                        if (rawUrl.isBlank() || name.isBlank()) {
+                            errMsg = tr("请填写电台名称与公网 HTTPS 直播流地址", "Please enter both station name and public HTTPS stream URL")
+                        } else {
+                            try {
+                                val safeUrl = HttpClients.validateRadioStreamUrl(rawUrl, allowPrivateLan = false).toString()
+                                val safeArt = RadioUrlSanitizer.sanitizeArtworkUrl(text(command, "artworkUrl").orEmpty())
+                                val station = RadioStation(
+                                    id = safeUrl, name = name, url = safeUrl,
+                                    artworkUrl = safeArt,
+                                    tags = text(command, "tags").orEmpty(),
+                                    codec = RadioUrlSanitizer.inferCodecFromUrl(safeUrl),
+                                )
+                                val track = station.toTrack()
+                                val current = desk.session
+                                desk.update(current.copy(stations =
+                                    (current.stations.filterNot { it.streamUrl == safeUrl } + track)))
+                            } catch (e: Exception) {
+                                DiagLogger.warn("Radio.addStation", "Rejected station URL: ${e.javaClass.simpleName}: ${DiagLogger.redact(e.message.orEmpty())}")
+                                errMsg = localizedRadioUrlError(e)
+                            }
                         }
-                        send(radioMineJson(req))
+                        send(radioMineJson(req, error = errMsg))
                     }
                     "editStation" -> {
                         val oldId = text(command, "id").orEmpty()
                         val oldUrl = text(command, "oldUrl").orEmpty()
-                        val url = text(command, "url").orEmpty()
-                        val name = text(command, "name").orEmpty()
-                        if (url.isNotBlank() && name.isNotBlank()) {
-                            val station = RadioStation(
-                                id = url, name = name, url = url,
-                                artworkUrl = text(command, "artworkUrl").orEmpty(),
-                                tags = text(command, "tags").orEmpty(),
-                            )
-                            val current = desk.session
-                            desk.update(current.copy(stations =
-                                (current.stations.filterNot {
-                                    (oldId.isNotEmpty() && it.id == oldId) || (oldUrl.isNotEmpty() && it.streamUrl == oldUrl)
-                                } + station.toTrack())))
+                        val rawUrl = text(command, "url").orEmpty().trim()
+                        val name = text(command, "name").orEmpty().trim()
+                        var errMsg: String? = null
+                        if (rawUrl.isBlank() || name.isBlank()) {
+                            errMsg = tr("请填写电台名称与公网 HTTPS 直播流地址", "Please enter both station name and public HTTPS stream URL")
+                        } else {
+                            try {
+                                val safeUrl = HttpClients.validateRadioStreamUrl(rawUrl, allowPrivateLan = false).toString()
+                                val safeArt = RadioUrlSanitizer.sanitizeArtworkUrl(text(command, "artworkUrl").orEmpty())
+                                val station = RadioStation(
+                                    id = safeUrl, name = name, url = safeUrl,
+                                    artworkUrl = safeArt,
+                                    tags = text(command, "tags").orEmpty(),
+                                    codec = RadioUrlSanitizer.inferCodecFromUrl(safeUrl),
+                                )
+                                val current = desk.session
+                                desk.update(current.copy(stations =
+                                    (current.stations.filterNot {
+                                        (oldId.isNotEmpty() && it.id == oldId) || (oldUrl.isNotEmpty() && it.streamUrl == oldUrl)
+                                    } + station.toTrack())))
+                            } catch (e: Exception) {
+                                DiagLogger.warn("Radio.editStation", "Rejected station URL: ${e.javaClass.simpleName}: ${DiagLogger.redact(e.message.orEmpty())}")
+                                errMsg = localizedRadioUrlError(e)
+                            }
                         }
-                        send(radioMineJson(req))
+                        send(radioMineJson(req, error = errMsg))
                     }
                     "removeStation" -> {
                         val url = text(command, "url").orEmpty()
@@ -1421,12 +1664,17 @@ internal class BackendContext(
                             episodeCount = number(command, "episodeCount") ?: 0,
                             category = text(command, "category").orEmpty(),
                         )
-                        Thread({
-                            val episodes = runCatching {
-                                runBlocking { DiscoverApi.episodes(show, 50) }
-                            }.getOrDefault(emptyList())
+                        ioScope.launch(Dispatchers.IO) {
+                            val episodes = try {
+                                DiscoverApi.episodes(show, 50)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                DiagLogger.warn("Radio.episodes", "Load episodes failed: ${e.javaClass.simpleName}: ${e.message}")
+                                emptyList()
+                            }
                             sendRadio(req, emptyList(), emptyList(), episodes)
-                        }, "aurora-radio-episodes").apply { isDaemon = true; start() }
+                        }
                     }
                     "favoriteShow" -> {
                         val show = PodcastShow(
@@ -1633,17 +1881,7 @@ internal class BackendContext(
                 }
             }
             "shutdown", "__shutdown" -> {
-                runCatching { togetherRemote.setDiscoveryActive(false) }
-                runCatching { togetherRemote.leaveRoom() }
-                runCatching { together.leave() }
-                lyricsScope.cancel()
-                runCatching { togetherScope.cancel() }
-                runCatching { pluginScope.cancel() }
-                runCatching { ioScope.cancel() }
-                runCatching { plugins.close() }
-                runCatching { desk.save(force = true) }
-                runCatching { desk.close() }
-                out.flush()
+                shutdownAll()
                 kotlin.system.exitProcess(0)
             }
         }
@@ -1790,12 +2028,27 @@ internal fun backendMain() {
         }
     }, "aurora-backend-engine").apply { isDaemon = false; start() }
 
-    Runtime.getRuntime().addShutdownHook(Thread {
-        runCatching { togetherRemote.shutdown() }
-        runCatching { desk.save(force = true) }
-        runCatching { desk.close() }
-        DiagLogger.flush()
-    })
+    Runtime.getRuntime().addShutdownHook(Thread({
+        ctx.shutdownAll()
+    }, "aurora-shutdown-hook"))
+}
+
+internal fun localizedRadioUrlError(t: Throwable): String {
+    val raw = DiagLogger.redact(t.message.orEmpty()).trim()
+    return when {
+        raw.contains("HTTPS", ignoreCase = true) || raw.contains("scheme", ignoreCase = true) || raw.contains("http", ignoreCase = true) ->
+            tr("仅支持公网 HTTPS 地址（请使用 https:// 开头）", "Only public HTTPS URLs are supported (must start with https://)")
+        raw.contains("private", ignoreCase = true) || raw.contains("loopback", ignoreCase = true) ||
+            raw.contains("local", ignoreCase = true) || raw.contains("non-public", ignoreCase = true) ||
+            raw.contains("LAN", ignoreCase = true) ->
+            tr("禁止使用内网、回环或本地保留地址，请填写公网 HTTPS 地址", "Private, loopback, or reserved local addresses are not allowed; please enter a public HTTPS URL")
+        raw.contains("credentials", ignoreCase = true) || raw.contains("userinfo", ignoreCase = true) ->
+            tr("地址中禁止包含用户名或密码", "URLs must not contain embedded credentials")
+        raw.contains("port", ignoreCase = true) ->
+            tr("端口无效，请检查地址格式", "Invalid port in URL")
+        raw.isNotEmpty() && raw.any { it.code > 127 } -> raw
+        else -> tr("无效的公网 HTTPS 地址，请检查输入格式", "Invalid public HTTPS URL; please check the format")
+    }
 }
 
 /** Bounded on-disk cover cache; stale/partial files are regenerated on demand. */
@@ -1849,9 +2102,15 @@ internal suspend fun loadCoverBytes(desk: Desk, track: Track, px: Int): ByteArra
             null
         }
         if (local != null && local.isNotEmpty()) return local
-        if (desk.session.onlineArtwork) {
+        if (desk.session.onlineArtwork && desk.session.coverSources.any { it.enabled }) {
             return try {
-                OnlineArtwork.find(track, effectiveDurationMs, desk.showSignal.parentFile.toPath().resolve("online-artwork"))
+                OnlineArtwork.find(
+                    song = track,
+                    duration = effectiveDurationMs,
+                    cache = desk.showSignal.parentFile.toPath().resolve("online-artwork"),
+                    sources = desk.session.coverSources,
+                    apiKeyProvider = { id -> desk.file.restoredExternalApiKey("cover", id) },
+                )
             } catch (t: Throwable) {
                 DiagLogger.warnThrottled(
                     "Cover.onlineArtwork",
@@ -1875,9 +2134,15 @@ internal suspend fun loadCoverBytes(desk: Desk, track: Track, px: Int): ByteArra
     }
     if (serverBytes != null && serverBytes.isNotEmpty()) return serverBytes
     if (track.isRadioTrack) return null
-    if (desk.session.onlineArtwork) {
+    if (desk.session.onlineArtwork && desk.session.coverSources.any { it.enabled }) {
         return try {
-            OnlineArtwork.find(track, effectiveDurationMs, desk.showSignal.parentFile.toPath().resolve("online-artwork"))
+            OnlineArtwork.find(
+                song = track,
+                duration = effectiveDurationMs,
+                cache = desk.showSignal.parentFile.toPath().resolve("online-artwork"),
+                sources = desk.session.coverSources,
+                apiKeyProvider = { id -> desk.file.restoredExternalApiKey("cover", id) },
+            )
         } catch (t: Throwable) {
             DiagLogger.warnThrottled(
                 "Cover.onlineArtwork",

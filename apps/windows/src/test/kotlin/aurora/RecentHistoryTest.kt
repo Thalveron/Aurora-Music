@@ -120,7 +120,7 @@ class RecentHistoryTest {
                 override val source = "https://nav.example#u"
                 override fun ping() = Unit
                 override fun capabilities() = Capabilities("1.16.1", true, true, true, true, "")
-                override fun streamUrl(track: Track) = "https://nav.example/stream/${track.id}"
+                override fun streamTarget(track: Track) = ServerStreamTarget("https://nav.example/stream/${track.id}")
                 override fun reportNowPlaying(track: Track) { scrobbleCalls += "np:${track.id}" }
                 override fun reportScrobble(track: Track, startedAtMs: Long, positionMs: Long) { scrobbleCalls += "sub:${track.id}" }
             }

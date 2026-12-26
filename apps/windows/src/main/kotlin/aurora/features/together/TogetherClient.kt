@@ -93,8 +93,9 @@ internal class TogetherClient(
                 "join_accepted" -> {
                     token = message.token
                     if (!message.mediaHost.isNullOrBlank() && message.mediaPort > 0 && !message.mediaToken.isNullOrBlank()) {
-                        media = TogetherMediaInfo(message.mediaHost, message.mediaPort, message.mediaToken)
-                        onMedia(media!!)
+                        val mediaInfo = TogetherMediaInfo(message.mediaHost, message.mediaPort, message.mediaToken)
+                        media = mediaInfo
+                        onMedia(mediaInfo)
                     }
                     message.snapshot?.let(onAccepted)
                     readLoop(key)
@@ -176,12 +177,15 @@ internal class TogetherClient(
         val savedToken = token ?: return false
         runCatching { link?.close() }
         runCatching { socket?.close() }
+        link = null
+        socket = null
         val sock = Socket()
         socket = sock
+        var channel: TogetherLink? = null
         return try {
             sock.connect(InetSocketAddress(host, port), 5_000)
             sock.soTimeout = 30_000
-            val channel = TogetherLink(sock, roomId)
+            channel = TogetherLink(sock, roomId)
             link = channel
             val kp = TogetherCrypto.keyPair()
             val clientPublic = TogetherCrypto.encodeKey(kp.public)
@@ -208,8 +212,9 @@ internal class TogetherClient(
                 if (message.type == "join_accepted") {
                     message.token?.let { token = it }
                     if (!message.mediaHost.isNullOrBlank() && message.mediaPort > 0 && !message.mediaToken.isNullOrBlank()) {
-                        media = TogetherMediaInfo(message.mediaHost, message.mediaPort, message.mediaToken)
-                        onMedia(media!!)
+                        val mediaInfo = TogetherMediaInfo(message.mediaHost, message.mediaPort, message.mediaToken)
+                        media = mediaInfo
+                        onMedia(mediaInfo)
                     }
                     message.snapshot?.let(onReconnected)
                     readLoop(sessionKey)
@@ -225,7 +230,10 @@ internal class TogetherClient(
         } catch (_: Exception) {
             false
         } finally {
-            if (!active.get()) runCatching { sock.close() }
+            runCatching { channel?.close() }
+            runCatching { sock.close() }
+            if (link === channel) link = null
+            if (socket === sock) socket = null
         }
     }
 

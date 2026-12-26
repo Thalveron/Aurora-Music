@@ -14,6 +14,7 @@ dependencies {
     implementation("com.github.mwiede:jsch:0.2.18")
     implementation("io.github.dokar3:quickjs-kt:1.0.0-alpha13")
     implementation("org.jsoup:jsoup:1.18.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     testImplementation(kotlin("test-junit"))
     testImplementation("org.apache.sshd:sshd-core:2.14.0")
     testImplementation("org.apache.sshd:sshd-sftp:2.14.0")

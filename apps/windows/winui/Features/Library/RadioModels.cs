@@ -126,9 +126,12 @@ public sealed class ServerPlaylistDto
 }
 
 public sealed class RadioPayload
-{    public IReadOnlyList<RadioStationDto> Stations { get; init; } = Array.Empty<RadioStationDto>();
+{
+    public IReadOnlyList<RadioStationDto> Stations { get; init; } = Array.Empty<RadioStationDto>();
     public IReadOnlyList<PodcastShowDto> Podcasts { get; init; } = Array.Empty<PodcastShowDto>();
     public IReadOnlyList<PodcastEpisodeDto> Episodes { get; init; } = Array.Empty<PodcastEpisodeDto>();
+    public string Error { get; init; } = "";
+    public int ImportedCount { get; init; }
 
     public static RadioPayload From(JsonElement root)
     {
@@ -147,6 +150,19 @@ public sealed class RadioPayload
         {
             foreach (var element in episodeArray.EnumerateArray()) episodes.Add(PodcastEpisodeDto.From(element));
         }
-        return new RadioPayload { Stations = stations, Podcasts = podcasts, Episodes = episodes };
+        var error = root.TryGetProperty("error", out var errEl) && errEl.ValueKind == JsonValueKind.String
+            ? errEl.GetString() ?? ""
+            : "";
+        var importedCount = root.TryGetProperty("importedCount", out var impEl) && impEl.TryGetInt32(out var impVal)
+            ? impVal
+            : 0;
+        return new RadioPayload
+        {
+            Stations = stations,
+            Podcasts = podcasts,
+            Episodes = episodes,
+            Error = error,
+            ImportedCount = importedCount,
+        };
     }
 }

@@ -299,3 +299,23 @@ public sealed class PluginTopListDto
         RawJson = PluginInfo.Str(el, "rawJson"),
     };
 }
+
+public sealed class PluginTestResponse
+{
+    public string PluginId { get; init; } = "";
+    public bool Available { get; init; }
+    public string Protocol { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public long LatencyMs { get; init; }
+    public bool RemoteChecked { get; init; }
+
+    public static PluginTestResponse From(JsonElement root) => new()
+    {
+        PluginId = PluginInfo.Str(root, "pluginId"),
+        Available = PluginInfo.Bool(root, "available"),
+        Protocol = PluginInfo.Str(root, "protocol"),
+        Detail = PluginInfo.Str(root, "detail"),
+        LatencyMs = PluginInfo.Long(root, "latencyMs"),
+        RemoteChecked = PluginInfo.Bool(root, "remoteChecked"),
+    };
+}

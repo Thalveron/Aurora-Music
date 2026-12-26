@@ -32,26 +32,26 @@ class OnlineArtworkTest {
         assertNull(OnlineArtwork.release(response(release = "not-a-release-id"), lookup))
     }
 
-    @Test fun matchesItunesArtworkAndUpgradesResolution() {
-        val itunesJson = """
+    @Test fun matchesGenericMetadataArtworkUpgradesResolutionAndBlocksUnsafeUrls() {
+        val metaJson = """
             {"results":[
               {"trackName":"Creep","artistName":"Radiohead","trackTimeMillis":238640,
-               "artworkUrl100":"https://is1-ssl.mzstatic.com/image/thumb/Music/v4/11/22/33/100x100bb.jpg"},
+               "artworkUrl100":"https://cdn.example.com/image/thumb/100x100bb.jpg"},
               {"trackName":"Creep (Acoustic)","artistName":"Radiohead","trackTimeMillis":238000,
-               "artworkUrl100":"https://is1-ssl.mzstatic.com/image/thumb/Music/v4/44/55/66/100x100bb.jpg"}
+               "artworkUrl100":"https://cdn.example.com/image/thumb/other/100x100bb.jpg"}
             ]}
         """.trimIndent()
         assertEquals(
-            "https://is1-ssl.mzstatic.com/image/thumb/Music/v4/11/22/33/600x600bb.jpg",
-            OnlineArtwork.itunesArtworkUrl(itunesJson, lookup),
+            "https://cdn.example.com/image/thumb/600x600bb.jpg",
+            OnlineArtwork.parseMetadataArtworkUrl(metaJson, lookup),
         )
-        val untrustedJson = """
+        val unsafePrivateJson = """
             {"results":[
               {"trackName":"Creep","artistName":"Radiohead","trackTimeMillis":238000,
-               "artworkUrl100":"https://evil.example.com/100x100bb.jpg"}
+               "artworkUrl100":"http://192.168.1.50/100x100bb.jpg"}
             ]}
         """.trimIndent()
-        assertNull(OnlineArtwork.itunesArtworkUrl(untrustedJson, lookup))
+        assertNull(OnlineArtwork.parseMetadataArtworkUrl(unsafePrivateJson, lookup))
     }
 
     @Test fun matchesMultiArtistAndMultipleReleases() {

@@ -81,8 +81,28 @@ internal class Plex(rawBase: String, private val token: String, sourceKey: Strin
         )
     }.getOrNull()
 
-    override fun streamUrl(track: Track): String =
-        "$base/library/parts/${encode(track.id)}/file?download=1&X-Plex-Token=${encode(token)}"
+    /**
+     * Resolves a distinct per-account Plex user identifier via `/myplex/account` (username/email/id),
+     * falling back to a deterministic SHA-256 token fingerprint prefix (`plex-<12hex>`) so two tokens
+     * on the same Plex server never collide on a hardcoded `"plex"` user string.
+     */
+    fun resolveUserIdentifier(): String {
+        val fromMyPlex = runCatching {
+            val body = text("/myplex/account")
+            val root = JsonDoc.obj(body)
+            val myPlex = (root?.get("MyPlex") as? kotlinx.serialization.json.JsonObject) ?: root
+            val jsonUser = myPlex?.str("username")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: myPlex?.str("title")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: myPlex?.str("email")?.trim()?.takeIf { it.isNotEmpty() }
+                ?: myPlex?.str("id")?.trim()?.takeIf { it.isNotEmpty() }
+            jsonUser ?: xmlUsernameAttrRx.find(body)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+        val cleaned = fromMyPlex?.trim()?.replace('#', '_')?.filterNot { it.isISOControl() }?.take(120).orEmpty()
+        if (cleaned.isNotEmpty() && !cleaned.equals("plex", ignoreCase = true)) {
+            return cleaned
+        }
+        return tokenFingerprintUser(token)
+    }
 
     override fun streamTarget(track: Track): ServerStreamTarget = ServerStreamTarget(
         url = "$base/library/parts/${encode(track.id)}/file?download=1",
@@ -232,4 +252,18 @@ internal class Plex(rawBase: String, private val token: String, sourceKey: Strin
     private fun unescape(value: String) = value.replace("\\\"", "\"").replace("\\/", "/").replace("\\\\", "\\")
 
     private fun encode(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
+
+    companion object {
+        private val xmlUsernameAttrRx = Regex("""\busername\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE)
+
+        internal fun tokenFingerprintUser(token: String): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(token.trim().toByteArray(Charsets.UTF_8))
+            return "plex-" + java.util.HexFormat.of().formatHex(digest).take(12)
+        }
+
+        /** Unauthenticated `/identity` machineIdentifier lookup (Android H1-grade LAN verification). */
+        internal fun fetchMachineIdentifier(base: String): String? =
+            ServerEndpointResolver.fetchPlexMachineIdentifier(base)
+    }
 }

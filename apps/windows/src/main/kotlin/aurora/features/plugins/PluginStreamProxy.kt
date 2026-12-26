@@ -1,19 +1,19 @@
 package aurora.features.plugins
 
 import aurora.core.logging.DiagLogger
+import aurora.core.network.HttpClients
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import java.net.InetSocketAddress
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.security.SecureRandom
-import java.time.Duration
 import java.util.Base64
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import aurora.core.logging.*
-import aurora.features.library.*
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Lightweight loopback-only HTTP proxy for plugin audio streams that require custom
@@ -30,24 +30,16 @@ internal class PluginStreamProxy : AutoCloseable {
 
     private val streams = ConcurrentHashMap<String, RegisteredStream>()
     private val random = SecureRandom()
-    private val httpClient: HttpClient = HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(12))
-        .followRedirects(HttpClient.Redirect.NEVER)
-        .build()
+    private val httpClient: OkHttpClient
+        get() = if (PluginSecurity.allowLoopbackForTests) {
+            HttpClients.externalClientForTests(dns = okhttp3.Dns.SYSTEM, allowLoopbackHttp = true, timeoutSeconds = 20L)
+        } else {
+            HttpClients.safePublicPluginClient(20_000L)
+        }
 
     companion object {
         private const val MAX_REDIRECTS = 5
-        private val SENSITIVE_HEADERS = setOf(
-            "authorization",
-            "proxy-authorization",
-            "cookie",
-            "x-api-key",
-            "x-auth-token",
-            "x-token",
-            "x-access-token",
-            "x-plex-token",
-            "x-emby-token",
-        )
+        private val SENSITIVE_HEADERS = HttpClients.SENSITIVE_HEADERS
         private val SKIP_HEADERS = setOf(
             "host",
             "range",
@@ -75,10 +67,17 @@ internal class PluginStreamProxy : AutoCloseable {
     @Synchronized
     private fun ensureStarted(): Int {
         if (server != null && port > 0) return port
-        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val pool = Executors.newCachedThreadPool { r ->
-            Thread(r, "aurora-plugin-stream-proxy").apply { isDaemon = true }
-        }
+        val srv = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 16)
+        val pool = ThreadPoolExecutor(
+            2,
+            12,
+            30L,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(32),
+            { r -> Thread(r, "aurora-plugin-stream-proxy").apply { isDaemon = true } },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
+        pool.allowCoreThreadTimeOut(true)
         executor = pool
         srv.executor = pool
         srv.createContext("/stream/") { exchange -> handleStream(exchange) }
@@ -89,13 +88,11 @@ internal class PluginStreamProxy : AutoCloseable {
     }
 
     /**
-     * Returns a playable URL for libmpv. If [source] has no custom headers or User-Agent,
-     * returns the direct URL as-is; otherwise registers a loopback proxy token.
+     * Always registers [source] through the `127.0.0.1` loopback proxy so third-party raw URLs
+     * are never handed directly to `libmpv` (preventing unverified TLS / FFmpeg redirect SSRF).
      */
     fun playableUrlFor(source: PluginMediaSource): String {
         PluginSecurity.validateUrl(source.url)
-        val hasCustomHeaders = source.headers.isNotEmpty() || source.userAgent.isNotBlank()
-        if (!hasCustomHeaders) return source.url
         pruneExpired()
         val p = ensureStarted()
         val tokenBytes = ByteArray(18)
@@ -126,10 +123,11 @@ internal class PluginStreamProxy : AutoCloseable {
         source: PluginMediaSource,
         method: String = "GET",
         rangeHeader: String? = null,
-    ): HttpResponse<java.io.InputStream> {
+    ): Response {
         val initialUri = PluginSecurity.validateUrl(source.url)
         var currentUri = initialUri
         val upperMethod = if (method.equals("HEAD", ignoreCase = true)) "HEAD" else "GET"
+        val client = httpClient
 
         fun effectivePort(uri: java.net.URI): Int = when {
             uri.port > 0 -> uri.port
@@ -144,13 +142,8 @@ internal class PluginStreamProxy : AutoCloseable {
                     currentUri.host.equals(initialUri.host, ignoreCase = true) &&
                     effectivePort(currentUri) == effectivePort(initialUri)
                 )
-            val reqBuilder = HttpRequest.newBuilder(currentUri)
-                .timeout(Duration.ofSeconds(20))
-            if (upperMethod == "HEAD") {
-                reqBuilder.method("HEAD", HttpRequest.BodyPublishers.noBody())
-            } else {
-                reqBuilder.GET()
-            }
+            val reqBuilder = Request.Builder().url(currentUri.toASCIIString())
+            if (upperMethod == "HEAD") reqBuilder.head() else reqBuilder.get()
 
             var hasUa = false
             source.headers.forEach { (k, v) ->
@@ -182,17 +175,18 @@ internal class PluginStreamProxy : AutoCloseable {
                 }
             }
 
-            val resp = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofInputStream())
-            val code = resp.statusCode()
+            val resp = client.newCall(reqBuilder.build()).execute()
+            val code = resp.code
             if (code in setOf(301, 302, 303, 307, 308) && hop < MAX_REDIRECTS) {
-                val loc = resp.headers().firstValue("location").orElse("").trim()
-                try {
-                    resp.body().close()
-                } catch (closeEx: Exception) {
-                    DiagLogger.warnThrottled("plugin-proxy-close", "PluginStreamProxy", "Close redirect body failed", closeEx)
-                }
-                if (loc.isEmpty()) return resp
+                val loc = resp.header("Location").orEmpty().trim()
+                resp.close()
+                if (loc.isEmpty()) throw IllegalStateException("Empty redirect location")
                 val nextUri = currentUri.resolve(loc)
+                if (currentUri.scheme.equals("https", ignoreCase = true) &&
+                    !nextUri.scheme.equals("https", ignoreCase = true)
+                ) {
+                    throw SecurityException("Blocked HTTPS-to-HTTP downgrade redirect on plugin stream")
+                }
                 currentUri = PluginSecurity.validateUrl(nextUri.toString())
                 continue
             }
@@ -204,6 +198,17 @@ internal class PluginStreamProxy : AutoCloseable {
     private fun handleStream(exchange: HttpExchange) {
         var headersSent = false
         try {
+            val remote = exchange.remoteAddress?.address
+            val activePort = server?.address?.port ?: port
+            val hostHeader = exchange.requestHeaders.getFirst("Host")?.trim().orEmpty()
+            if ((remote != null && !remote.isLoopbackAddress) ||
+                !hostHeader.equals("127.0.0.1:$activePort", ignoreCase = true)
+            ) {
+                exchange.sendResponseHeaders(403, -1)
+                headersSent = true
+                exchange.close()
+                return
+            }
             val token = exchange.requestURI.path.substringAfter("/stream/", "")
             val reg = streams[token]
             if (reg == null) {
@@ -220,36 +225,41 @@ internal class PluginStreamProxy : AutoCloseable {
                 return
             }
             val range = exchange.requestHeaders.getFirst("Range")?.takeIf { it.isNotBlank() }
-            val upstream = openUpstream(reg.source, method = method, rangeHeader = range)
-            val status = upstream.statusCode()
-            if (status >= 400) {
-                DiagLogger.warn(
-                    "PluginStreamProxy",
-                    "Upstream HTTP $status for host=${upstream.uri().host.orEmpty()}",
-                )
-            }
-            val outHeaders = exchange.responseHeaders
-            listOf("content-type", "content-length", "content-range", "accept-ranges").forEach { name ->
-                upstream.headers().firstValue(name).ifPresent { value -> outHeaders.set(name, value) }
-            }
-            val contentLength = upstream.headers().firstValueAsLong("content-length").orElse(-1L)
-            if (method == "HEAD") {
-                runCatching { upstream.body().close() }
-                exchange.sendResponseHeaders(status, -1L)
+            openUpstream(reg.source, method = method, rangeHeader = range).use { upstream ->
+                val status = upstream.code
+                if (status >= 400) {
+                    DiagLogger.warn(
+                        "PluginStreamProxy",
+                        "Upstream HTTP $status for host=${upstream.request.url.host}",
+                    )
+                }
+                val outHeaders = exchange.responseHeaders
+                listOf("content-type", "content-length", "content-range", "accept-ranges").forEach { name ->
+                    upstream.header(name)?.let { value -> outHeaders.set(name, value) }
+                }
+                val contentLength = upstream.body?.contentLength() ?: -1L
+                if (method == "HEAD") {
+                    exchange.sendResponseHeaders(status, -1L)
+                    headersSent = true
+                    exchange.close()
+                    return
+                }
+                exchange.sendResponseHeaders(status, if (contentLength >= 0) contentLength else 0L)
                 headersSent = true
-                exchange.close()
-                return
-            }
-            exchange.sendResponseHeaders(status, if (contentLength >= 0) contentLength else 0L)
-            headersSent = true
-            upstream.body().use { input ->
-                exchange.responseBody.use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
+                val bodyStream = upstream.body?.byteStream()
+                if (bodyStream != null) {
+                    bodyStream.use { input ->
+                        exchange.responseBody.use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                            }
+                        }
                     }
+                } else {
+                    exchange.close()
                 }
             }
         } catch (e: java.io.IOException) {

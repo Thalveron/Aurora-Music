@@ -65,6 +65,7 @@ public sealed partial class TogetherView : UserControl
     }
 
     private BackendClient? _backend;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue? _dispatcherQueue;
     private readonly DispatcherTimer _poll = new() { Interval = TimeSpan.FromSeconds(1.2) };
     private TogetherPayload? _state;
     private bool _polling;
@@ -112,6 +113,7 @@ public sealed partial class TogetherView : UserControl
 
     public TogetherView()
     {
+        _dispatcherQueue = DispatcherQueue;
         InitializeComponent();
         InitializeControls();
         _poll.Tick += Poll_Tick;
@@ -401,7 +403,7 @@ public sealed partial class TogetherView : UserControl
         var path = state.CoverPath;
         try
         {
-            DispatcherQueue?.TryEnqueue(() =>
+            _dispatcherQueue?.TryEnqueue(() =>
             {
                 if (_isDisposed || !_isLoaded || !_uiActive || Visibility != Visibility.Visible) return;
                 if (!string.Equals(_lastCoverPath, path, StringComparison.Ordinal))

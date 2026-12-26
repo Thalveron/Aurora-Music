@@ -93,8 +93,16 @@ internal object PluginSecurity {
             throw IllegalArgumentException("URL host is missing")
         }
         if (!allowLoopbackForTests) {
-            if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
-                host.endsWith(".internal") || host == "0.0.0.0" || host == "[::1]" || host == "::1"
+            if (!scheme.equals("https", ignoreCase = true)) {
+                throw SecurityException(
+                    tr(
+                        "出于安全考虑，公网插件请求必须使用 HTTPS 地址",
+                        "For security, public plugin requests must use HTTPS",
+                    ),
+                )
+            }
+            if (HttpClients.hasRawUserInfoOrNonCanonicalHost(trimmed) ||
+                HttpClients.isRestrictedNonPublicHost(host)
             ) {
                 throw SecurityException("Blocked restricted host '$host'")
             }
@@ -129,23 +137,8 @@ internal object PluginSecurity {
         return uri
     }
 
-    private fun isBlockedAddress(addr: InetAddress): Boolean {
-        if (addr.isLoopbackAddress || addr.isAnyLocalAddress || addr.isLinkLocalAddress ||
-            addr.isSiteLocalAddress || addr.isMulticastAddress
-        ) {
-            return true
-        }
-        val b = addr.address
-        // IPv4 CGNAT 100.64.0.0/10
-        if (b.size == 4 && (b[0].toInt() and 0xff) == 100 && (b[1].toInt() and 0xc0) == 64) {
-            return true
-        }
-        // IPv6 ULA fc00::/7
-        if (b.size == 16 && (b[0].toInt() and 0xfe) == 0xfc) {
-            return true
-        }
-        return false
-    }
+    private fun isBlockedAddress(addr: InetAddress): Boolean =
+        HttpClients.isBlockedPublicAddress(addr)
 
     fun sanitizeTimeoutMs(requestedMs: Long?): Long =
         (requestedMs ?: DEFAULT_TIMEOUT_MS).coerceIn(1_000L, MAX_TIMEOUT_MS)

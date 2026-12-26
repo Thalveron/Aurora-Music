@@ -128,6 +128,8 @@ internal data class PairAccountMeta(
     val publicAddress: String = "",
     /** `password` for Subsonic, `token` for Jellyfin/Plex. */
     val credential: String = "password",
+    val serverId: String = "",
+    val remoteServerId: String = "",
 )
 
 @Serializable
@@ -690,32 +692,103 @@ internal suspend fun importPairedAccounts(d: Desk, accounts: List<PairAccountSec
     var skipped = 0
     for (item in accounts) {
         val meta = item.meta
-        val key = meta.address + "#" + meta.user
-        if (d.session.accounts.any { it.key == key }) {
-            skipped++
-            continue
-        }
-        val error = runCatching {
-            when (meta.protocol) {
-                "subsonic" -> Subsonic(meta.address, meta.user, item.secret).ping()
-                "jellyfin" -> Jellyfin(meta.address, item.secret).ping()
-                "plex" -> Plex(meta.address, item.secret).ping()
-                else -> error("unsupported protocol")
-            }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                d.file.rememberLogin(meta.address, meta.user, item.secret)
-            }
-        }.exceptionOrNull()
         val safePublicAddress = try {
             publicServer(meta.publicAddress)
         } catch (e: Exception) {
-            failures += PairFailure(meta.label.ifBlank { meta.user }, e.localizedMessage ?: tr("公网地址必须使用 HTTPS", "Public address requires HTTPS"))
+            failures += PairFailure(
+                meta.label.ifBlank { meta.user },
+                e.localizedMessage ?: tr("公网地址必须使用 HTTPS", "Public address requires HTTPS"),
+            )
             continue
         }
-        if (error != null) {
-            failures += PairFailure(meta.label.ifBlank { meta.user }, error.localizedMessage ?: tr("验证失败", "Validation failed"))
-        } else {
-            accepted += Account(meta.address, meta.user, meta.label, enabled = true, protocol = meta.protocol, publicAddress = safePublicAddress)
+        val normalizedAddress = try {
+            HttpClients.validateServerBaseUrl(meta.address)
+        } catch (e: Exception) {
+            failures += PairFailure(
+                meta.label.ifBlank { meta.user },
+                e.localizedMessage ?: tr("服务器地址无效", "Invalid server address"),
+            )
+            continue
+        }
+        val proto = meta.protocol.trim().lowercase().ifBlank { "subsonic" }
+        var probeEndpoint = normalizedAddress
+        if (ServerEndpointResolver.isCleartextHttpUrl(normalizedAddress)) {
+            val lanVerified = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ServerEndpointResolver.verifyLanIdentityForProtocol(
+                    protocol = proto,
+                    lanUrl = normalizedAddress,
+                    expectedRemoteServerId = meta.remoteServerId,
+                    hasPublicFallback = safePublicAddress.isNotEmpty(),
+                )
+            }
+            if (!lanVerified) {
+                if (safePublicAddress.isNotEmpty()) {
+                    probeEndpoint = safePublicAddress
+                } else {
+                    failures += PairFailure(
+                        meta.label.ifBlank { meta.user },
+                        tr("局域网服务器身份校验未通过，已拒绝发送明文凭据", "LAN server identity check failed; refused to send cleartext credentials"),
+                    )
+                    continue
+                }
+            }
+        }
+        try {
+            val (effectiveUser, resolvedRemoteId, secretToStore) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                when (proto) {
+                    "subsonic" -> {
+                        val api = Subsonic(probeEndpoint, meta.user, item.secret).apply { ping() }
+                        val rid = meta.remoteServerId.ifBlank {
+                            ServerEndpointResolver.fetchSubsonicServerIdentityId(probeEndpoint).orEmpty()
+                        }
+                        Triple(api.user, rid, item.secret)
+                    }
+                    "jellyfin", "emby" -> {
+                        val api = Jellyfin(probeEndpoint, item.secret).apply { ping() }
+                        val resolvedUser = api.resolveAuthenticatedUser(meta.user)
+                        val rid = meta.remoteServerId.ifBlank {
+                            Jellyfin.fetchPublicServerId(probeEndpoint).orEmpty()
+                        }
+                        Triple(resolvedUser, rid, api.token)
+                    }
+                    "plex" -> {
+                        val api = Plex(probeEndpoint, item.secret).apply { ping() }
+                        val resolvedUser = meta.user.trim().takeIf { it.isNotEmpty() && !it.equals("plex", ignoreCase = true) }
+                            ?: api.resolveUserIdentifier()
+                        val rid = meta.remoteServerId.ifBlank {
+                            Plex.fetchMachineIdentifier(probeEndpoint).orEmpty()
+                        }
+                        Triple(resolvedUser, rid, item.secret)
+                    }
+                    else -> error("unsupported protocol")
+                }
+            }
+            val derivedServerId = ServerScopedId.deriveServerId(proto, normalizedAddress, effectiveUser, meta.serverId)
+            val candidate = Account(
+                address = normalizedAddress,
+                user = effectiveUser,
+                label = meta.label,
+                enabled = true,
+                protocol = if (proto == "emby") "jellyfin" else proto,
+                publicAddress = safePublicAddress,
+                serverId = derivedServerId,
+                remoteServerId = resolvedRemoteId,
+            )
+            if (d.session.accounts.any { it.key == candidate.key || it.effectiveServerId == candidate.effectiveServerId }) {
+                skipped++
+                continue
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                d.file.rememberLoginForAccount(candidate, secretToStore)
+            }
+            accepted += candidate
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            failures += PairFailure(
+                meta.label.ifBlank { meta.user },
+                error.localizedMessage ?: tr("验证失败", "Validation failed"),
+            )
         }
     }
     if (accepted.isNotEmpty()) {

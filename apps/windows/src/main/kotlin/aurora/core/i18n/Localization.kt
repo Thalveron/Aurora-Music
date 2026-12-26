@@ -202,7 +202,7 @@ private val allStringTables by lazy {
         lyricSourceMoreStrings, lyricSourceDialogStrings, shortcutSettingsStrings,
         shortcutActionStrings, shortcutDialogStrings, appearanceStrings,
         interactionColorStrings, appearanceBackgroundStrings, appearanceBackgroundHintStrings,
-        backgroundExtraStrings, appearanceOptionStrings,
+        backgroundExtraStrings, appearanceOptionStrings, wave3SecurityStrings,
     )
 }
 

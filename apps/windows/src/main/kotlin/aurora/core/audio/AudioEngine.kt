@@ -112,11 +112,8 @@ internal object AudioEngines {
 
     /**
      * Server tracks play the original file unless the user explicitly picked a transcoding
-     * bitrate in Settings. Local files and server downloads never pass through this path.
+     * bitrate in Settings. Credentials are carried in [ServerStreamTarget.headers] where supported.
      */
-    internal fun streamUrl(api: MusicServer, track: Track, bitrate: Int, format: String): String =
-        if (api is Subsonic && bitrate > 0) api.stream(track, bitrate, format) else api.streamUrl(track)
-
     internal fun streamTarget(api: MusicServer, track: Track, bitrate: Int, format: String): ServerStreamTarget =
         if (api is Subsonic && bitrate > 0) ServerStreamTarget(api.stream(track, bitrate, format)) else api.streamTarget(track)
 }

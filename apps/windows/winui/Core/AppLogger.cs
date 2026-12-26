@@ -45,7 +45,7 @@ public static class AppLogger
         @"(?i)(MediaBrowser\s+[^""\r\n]*Token="")([^""]*)("")",
         RegexOptions.Compiled);
     private static readonly Regex RedactProxyPathToken = new(
-        @"(?i)(/(?:proxy/(?:stream|cover|lyrics)|stream)/)([^/\s?""']+)",
+        @"(?i)(/(?:proxy/(?:stream|cover|lyrics)|stream|s|r)/)([^/\s?""']+)",
         RegexOptions.Compiled);
     private static readonly Regex RedactQuerySecrets = new(
         @"(?i)([?&](?:u|user|username|p|password|pass|t|token|s|salt|api_key|apikey|access_token|auth|signature|sig|key|cookie|sign|secret|session|sid|uin|qq|vkey|purview|credential|jwt|X-Emby-Token|X-Plex-Token)=)([^&\s""']+)",

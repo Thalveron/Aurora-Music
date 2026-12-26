@@ -96,6 +96,8 @@ BACKEND_LIB_PREFIXES = [
     "jsch-",
     "kotlin-stdlib",
     "kotlinx-",
+    "okhttp-",
+    "okio-",
     "quickjs-",
     "jsoup-",
 ]
@@ -279,8 +281,8 @@ def build_update_banner(work, icon):
 
 
 def package():
-    subprocess.run([str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")),
-                    "-PwindowsX64", "installDist"], cwd=ROOT, check=True)
+    gradle_cmd = os.environ.get("GRADLE_BIN", str(ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")))
+    subprocess.run([gradle_cmd, "--no-daemon", "--console=plain", "-PwindowsX64", "installDist"], cwd=ROOT, check=True)
     winui = publish_winui()
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as work:
@@ -290,7 +292,7 @@ def package():
         prune_backend_libs(app / "lib")
         shutil.copytree(winui, app / "winui")
         shutil.copytree(ROOT / "winui", app / "source/desktop/winui", ignore=shutil.ignore_patterns("bin", "obj", "publish", ".vs", "*.user", "*.mp3", "*.wav", "*.ogg", "*.flac"))
-        for pattern in ("AuroraMusic.jar", "jna-platform-*.jar", "jsch-*.jar"):
+        for pattern in ("AuroraMusic.jar", "jna-platform-*.jar", "jsch-*.jar", "okhttp-*.jar", "okio-*.jar"):
             if not list((app / "lib").glob(pattern)):
                 raise ValueError(f"Missing backend dependency: {pattern}")
         shutil.copytree(ROOT / "mpv", app / "mpv")

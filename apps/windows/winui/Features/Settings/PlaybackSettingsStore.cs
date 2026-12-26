@@ -19,7 +19,8 @@ public enum SettingsChangeKind
     Overlay = 1 << 5,
     Appearance = 1 << 6,
     LibraryView = 1 << 7,
-    All = General | Playback | Lyrics | LyricSources | Shortcuts | Overlay | Appearance | LibraryView,
+    CoverSources = 1 << 8,
+    All = General | Playback | Lyrics | LyricSources | Shortcuts | Overlay | Appearance | LibraryView | CoverSources,
 }
 
 /// <summary>
@@ -92,6 +93,22 @@ public sealed class PlaybackSettingsStore
         catch (Exception ex)
         {
             AppLogger.Error("PlaybackSettingsStore.SetLyricSourcesAsync", "Failed updating lyric sources", ex);
+            return Current;
+        }
+    }
+
+    public async Task<PlaybackSettingsDto?> SetCoverSourcesAsync(List<CoverSourceDto> sources)
+    {
+        if (_backend is null) return Current;
+        try
+        {
+            var updated = await _backend.SetCoverSourcesAsync(sources);
+            Publish(updated, SettingsChangeKind.CoverSources | SettingsChangeKind.Lyrics);
+            return updated;
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("PlaybackSettingsStore.SetCoverSourcesAsync", "Failed updating cover sources", ex);
             return Current;
         }
     }

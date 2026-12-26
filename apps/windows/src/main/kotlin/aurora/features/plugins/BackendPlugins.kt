@@ -296,6 +296,22 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
                 }
             }
         }
+        "test" -> {
+            val id = text(command, "pluginId").orEmpty()
+            pluginScope.launch(Dispatchers.IO) {
+                val res = plugins.testPluginAvailability(id)
+                send(buildJsonObject {
+                    put("type", "pluginTest")
+                    put("req", req)
+                    put("pluginId", id)
+                    put("available", res.available)
+                    put("protocol", res.protocol.name)
+                    put("detail", PluginSecurity.redact(res.detail))
+                    put("latencyMs", res.latencyMs)
+                    put("remoteChecked", res.remoteChecked)
+                }.toString())
+            }
+        }
         "search" -> {
             val pluginId = text(command, "pluginId").orEmpty()
             val query = text(command, "query").orEmpty().trim()
@@ -344,9 +360,14 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
             val force = command["force"]?.jsonPrimitive?.booleanOrNull ?: false
             val maxTotal = (number(command, "limit") ?: 24).coerceIn(1, 60)
             pluginScope.launch(Dispatchers.IO) {
-                val items = runCatching {
+                val items = try {
                     plugins.getHotTracks(forceRefresh = force, perPluginTimeoutMs = 4_500L, maxTotal = maxTotal)
-                }.getOrDefault(emptyList())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    DiagLogger.warn("Plugins", "hotTracks failed: ${PluginSecurity.redact(e.message)}")
+                    emptyList()
+                }
                 val dlStems = downloadedTrackStems()
                 send(buildJsonObject {
                     put("type", "pluginHotTracks")
@@ -360,9 +381,14 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
         "topLists" -> {
             val pluginId = text(command, "pluginId").orEmpty()
             pluginScope.launch(Dispatchers.IO) {
-                val lists = runCatching {
+                val lists = try {
                     plugins.getTopListsForPlugin(pluginId, timeoutMs = 10_000L)
-                }.getOrDefault(emptyList())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    DiagLogger.warn("Plugins", "topLists failed: ${PluginSecurity.redact(e.message)}")
+                    emptyList()
+                }
                 send(buildJsonObject {
                     put("type", "pluginTopLists")
                     put("req", req)
@@ -393,9 +419,14 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
                     title = title,
                     rawJson = rawJson,
                 )
-                val tracks = runCatching {
+                val tracks = try {
                     plugins.getTopListDetailForPlugin(pluginId, topItem, page = page, timeoutMs = 11_000L)
-                }.getOrDefault(emptyList())
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    DiagLogger.warn("Plugins", "topListDetail failed: ${PluginSecurity.redact(e.message)}")
+                    emptyList()
+                }
                 val dlStems = downloadedTrackStems()
                 send(buildJsonObject {
                     put("type", "pluginTopListDetail")
@@ -462,7 +493,12 @@ internal fun BackendContext.handlePluginsCommand(cmd: String?, command: JsonObje
                                 ""
                             } else {
                                 val cues = withTimeoutOrNull(8_000L) {
-                                    onlineLyrics(auroraTrack, auroraTrack.durationMs, sources)
+                                    onlineLyrics(
+                                        auroraTrack,
+                                        auroraTrack.durationMs,
+                                        sources,
+                                        apiKeyProvider = { id -> desk.file.restoredExternalApiKey("lyric", id) },
+                                    )
                                 }.orEmpty()
                                 if (cues.isEmpty()) "" else formatPluginCuesAsLrc(auroraTrack, cues)
                             }

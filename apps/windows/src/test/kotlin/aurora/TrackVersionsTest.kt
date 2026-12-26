@@ -195,7 +195,7 @@ class TrackVersionsTest {
             override val source: String = "srv#u"
             override fun ping() = Unit
             override fun capabilities(): Capabilities = Capabilities("1.16.1", true, true, true, true, "")
-            override fun streamUrl(track: Track): String = ""
+            override fun streamTarget(track: Track): ServerStreamTarget = ServerStreamTarget("")
             override fun reportNowPlaying(track: Track) { nowPlayingCalls++ }
             override fun reportScrobble(track: Track, startedAtMs: Long, positionMs: Long) { scrobbleCalls++ }
         }

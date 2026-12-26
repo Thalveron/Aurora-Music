@@ -39,7 +39,7 @@ class StreamScrobbleTest {
         assertEquals(Subsonic.CLIENT_NAME, originalParams["c"])
         assertEquals("song-1", originalParams["id"])
 
-        val streamUrlParams = params(URI(api.streamUrl(track)))
+        val streamUrlParams = params(URI(api.streamTarget(track).url))
         assertEquals("raw", streamUrlParams["format"])
         assertFalse(streamUrlParams.containsKey("maxBitRate"))
         assertEquals(Subsonic.CLIENT_NAME, streamUrlParams["c"])
@@ -119,10 +119,13 @@ class StreamScrobbleTest {
             val base = "http://127.0.0.1:${server.address.port}"
             val jf = Jellyfin(base, "secret-token")
             val jfTrack = Track("jf-song-1", "JF Song", source = jf.source, durationMs = 200_000L)
-            val jfStream = params(URI(jf.streamUrl(jfTrack)))
+            val jfTarget = jf.streamTarget(jfTrack)
+            val jfStream = params(URI(jfTarget.url))
             assertEquals("true", jfStream["static"])
             assertFalse(jfStream.containsKey("maxBitRate"))
             assertFalse(jfStream.containsKey("audioBitRate"))
+            assertFalse(jfStream.containsKey("api_key"), "Jellyfin streamTarget URL must not leak api_key in query string")
+            assertEquals("secret-token", jfTarget.headers["X-Emby-Token"])
 
             jf.reportNowPlaying(jfTrack)
             jf.reportScrobble(jfTrack, startedAtMs = 1_766_000_000_000L, positionMs = 150_000L)
@@ -132,10 +135,13 @@ class StreamScrobbleTest {
             calls.clear()
             val plex = Plex(base, "plex-token")
             val plexTrack = Track("part-99", "Plex Song", source = plex.source, coverId = "rk-77", durationMs = 210_000L)
-            val plexStreamUri = URI(plex.streamUrl(plexTrack))
+            val plexTarget = plex.streamTarget(plexTrack)
+            val plexStreamUri = URI(plexTarget.url)
             assertEquals("/library/parts/part-99/file", plexStreamUri.path)
             assertEquals("1", params(plexStreamUri)["download"])
             assertFalse(params(plexStreamUri).containsKey("maxBitRate"))
+            assertFalse(params(plexStreamUri).containsKey("X-Plex-Token"), "Plex streamTarget URL must not leak X-Plex-Token in query string")
+            assertEquals("plex-token", plexTarget.headers["X-Plex-Token"])
 
             plex.reportNowPlaying(plexTrack)
             plex.reportScrobble(plexTrack, startedAtMs = 1_766_000_000_000L, positionMs = 180_000L)
@@ -155,7 +161,8 @@ class StreamScrobbleTest {
             override val source = "https://navidrome.example#fam"
             override fun ping() = Unit
             override fun capabilities() = Capabilities("1.16.1", true, true, true, true, "")
-            override fun streamUrl(track: Track) = "https://navidrome.example/rest/stream.view?id=${track.id}&format=raw"
+            override fun streamTarget(track: Track) =
+                ServerStreamTarget("https://navidrome.example/rest/stream.view?id=${track.id}&format=raw")
             override fun reportNowPlaying(track: Track) {
                 if (failNext) {
                     failNext = false

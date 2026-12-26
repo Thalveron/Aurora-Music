@@ -70,17 +70,18 @@ internal fun limitedText(limit: Int): HttpResponse.BodyHandler<String> = HttpRes
 
 // Only for third-party directory data. User-configured music servers may be on a LAN.
 internal fun publicContent(uri: URI): URI {
+    val raw = uri.toASCIIString()
     require(uri.scheme in setOf("http", "https") && !uri.host.isNullOrBlank() && uri.userInfo == null)
-    require(InetAddress.getAllByName(uri.host).all {
-        val raw = it.address
-        val isIpv4Special = raw.size == 4 && (
-            (raw[0].toInt() and 0xFF) == 0 ||
-                ((raw[0].toInt() and 0xFF) == 100 && (raw[1].toInt() and 0xC0) == 64)
-            )
-        !it.isAnyLocalAddress && !it.isLoopbackAddress && !it.isSiteLocalAddress &&
-            !it.isLinkLocalAddress && !it.isMulticastAddress && !isIpv4Special &&
-            !(raw.size == 16 && (raw[0].toInt() and 254) == 252)
-    })
+    require(!HttpClients.hasRawUserInfoOrNonCanonicalHost(raw)) {
+        tr("地址包含非法凭据或非规范主机名", "URL contains embedded credentials or non-canonical host")
+    }
+    require(!HttpClients.isRestrictedNonPublicHost(uri.host.orEmpty())) {
+        tr("禁止访问内网或受限主机地址", "Blocked restricted non-public host")
+    }
+    val addresses = InetAddress.getAllByName(uri.host)
+    require(addresses.isNotEmpty() && addresses.none(HttpClients::isBlockedPublicAddress)) {
+        tr("外部主机解析到了受限内网 IP", "Blocked restricted IP for external host")
+    }
     return uri
 }
 

@@ -1107,7 +1107,7 @@ public sealed class BackendClient : IDisposable
 
     public async Task AddRadioStationAsync(string name, string url, string artworkUrl = "", string tags = "")
     {
-        await RequestAsync(new Dictionary<string, object?>
+        var root = await RequestAsync(new Dictionary<string, object?>
         {
             ["cmd"] = "radio",
             ["action"] = "addStation",
@@ -1116,6 +1116,7 @@ public sealed class BackendClient : IDisposable
             ["artworkUrl"] = artworkUrl,
             ["tags"] = tags,
         }, 15000).ConfigureAwait(false);
+        ThrowIfError(root);
     }
 
     public async Task<RadioPayload> EditRadioStationAsync(RadioStationDto station, string name, string url,
@@ -1132,6 +1133,94 @@ public sealed class BackendClient : IDisposable
             ["artworkUrl"] = artworkUrl,
             ["tags"] = tags,
         }, timeoutMs).ConfigureAwait(false);
+        ThrowIfError(root);
+        return RadioPayload.From(root);
+    }
+
+    public async Task<IReadOnlyList<RadioSourceDto>> RequestRadioSourcesAsync(int timeoutMs = 15000)
+    {
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "radio",
+            ["action"] = "sources",
+        }, timeoutMs).ConfigureAwait(false);
+        return PlaybackSettingsDto.From(root).RadioSources;
+    }
+
+    public async Task<IReadOnlyList<RadioSourceDto>> AddRadioSourceAsync(
+        string name,
+        string url,
+        string type = "RADIO_BROWSER_API",
+        string id = "",
+        int timeoutMs = 15000)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["cmd"] = "radio",
+            ["action"] = "addSource",
+            ["name"] = name,
+            ["url"] = url,
+            ["type"] = type,
+        };
+        if (!string.IsNullOrWhiteSpace(id)) payload["id"] = id.Trim();
+        var root = await RequestAsync(payload, timeoutMs).ConfigureAwait(false);
+        ThrowIfError(root);
+        return PlaybackSettingsDto.From(root).RadioSources;
+    }
+
+    public async Task<IReadOnlyList<RadioSourceDto>> RemoveRadioSourceAsync(string id, int timeoutMs = 15000)
+    {
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "radio",
+            ["action"] = "removeSource",
+            ["id"] = id,
+        }, timeoutMs).ConfigureAwait(false);
+        return PlaybackSettingsDto.From(root).RadioSources;
+    }
+
+    public async Task<IReadOnlyList<RadioSourceDto>> ToggleRadioSourceAsync(string id, bool enabled, int timeoutMs = 15000)
+    {
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "radio",
+            ["action"] = "toggleSource",
+            ["id"] = id,
+            ["enabled"] = enabled,
+        }, timeoutMs).ConfigureAwait(false);
+        return PlaybackSettingsDto.From(root).RadioSources;
+    }
+
+    public async Task<(bool Ok, string Message)> TestRadioSourceAsync(
+        string name,
+        string url,
+        string type = "RADIO_BROWSER_API",
+        int timeoutMs = 20000)
+    {
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "radio",
+            ["action"] = "testSource",
+            ["name"] = name,
+            ["url"] = url,
+            ["type"] = type,
+        }, timeoutMs).ConfigureAwait(false);
+        var ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
+        var msg = root.TryGetProperty("message", out var msgEl) && msgEl.ValueKind == JsonValueKind.String
+            ? msgEl.GetString() ?? ""
+            : "";
+        return (ok, msg);
+    }
+
+    public async Task<RadioPayload> ImportRadioFileAsync(string path, int timeoutMs = 30000)
+    {
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "radio",
+            ["action"] = "importFile",
+            ["path"] = path,
+        }, timeoutMs).ConfigureAwait(false);
+        ThrowIfError(root);
         return RadioPayload.From(root);
     }
 
@@ -1624,16 +1713,29 @@ public sealed class BackendClient : IDisposable
         return PlaybackSettingsDto.From(root);
     }
 
-    public async Task<string> TestLyricSourceAsync(string id, string name, string url, string type, int timeoutMs = 20000)
+    public async Task<string> TestLyricSourceAsync(
+        string id,
+        string name,
+        string url,
+        string type,
+        string apiKeyHeader = "",
+        string? apiKey = null,
+        int timeoutMs = 20000)
     {
-        var root = await RequestAsync(new Dictionary<string, object?>
+        var payload = new Dictionary<string, object?>
         {
             ["cmd"] = "testLyricSource",
             ["id"] = id,
             ["name"] = name,
             ["url"] = url,
             ["type"] = type,
-        }, timeoutMs).ConfigureAwait(false);
+            ["apiKeyHeader"] = apiKeyHeader ?? "",
+        };
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            payload["apiKey"] = apiKey;
+        }
+        var root = await RequestAsync(payload, timeoutMs).ConfigureAwait(false);
         return root.TryGetProperty("message", out var message) ? message.GetString() ?? "" : "";
     }
 
@@ -1642,14 +1744,78 @@ public sealed class BackendClient : IDisposable
         var root = await RequestAsync(new Dictionary<string, object?>
         {
             ["cmd"] = "lyricSourcesSet",
-            ["sources"] = sources.Select(s => new Dictionary<string, object?>
+            ["sources"] = sources.Select(s =>
             {
-                ["id"] = s.Id,
-                ["name"] = s.Name,
-                ["url"] = s.Url,
-                ["type"] = s.Type,
-                ["enabled"] = s.Enabled,
-                ["builtIn"] = s.BuiltIn,
+                var item = new Dictionary<string, object?>
+                {
+                    ["id"] = s.Id,
+                    ["name"] = s.Name,
+                    ["url"] = s.Url,
+                    ["type"] = s.Type,
+                    ["enabled"] = s.Enabled,
+                    ["builtIn"] = s.BuiltIn,
+                    ["apiKeyHeader"] = s.ApiKeyHeader ?? "",
+                };
+                if (s.ApiKey is not null)
+                {
+                    item["apiKey"] = s.ApiKey;
+                }
+                return item;
+            }).ToList(),
+        }, timeoutMs).ConfigureAwait(false);
+        return PlaybackSettingsDto.From(root);
+    }
+
+    public async Task<string> TestCoverSourceAsync(
+        string id,
+        string name,
+        string url,
+        string type,
+        string secondaryUrl = "",
+        string apiKeyHeader = "",
+        string? apiKey = null,
+        int timeoutMs = 20000)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["cmd"] = "testCoverSource",
+            ["id"] = id,
+            ["name"] = name,
+            ["url"] = url,
+            ["type"] = type,
+            ["secondaryUrl"] = secondaryUrl ?? "",
+            ["apiKeyHeader"] = apiKeyHeader ?? "",
+        };
+        if (!string.IsNullOrWhiteSpace(apiKey))
+        {
+            payload["apiKey"] = apiKey;
+        }
+        var root = await RequestAsync(payload, timeoutMs).ConfigureAwait(false);
+        return root.TryGetProperty("message", out var message) ? message.GetString() ?? "" : "";
+    }
+
+    public async Task<PlaybackSettingsDto> SetCoverSourcesAsync(IEnumerable<CoverSourceDto> sources, int timeoutMs = 15000)
+    {
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "coverSourcesSet",
+            ["sources"] = sources.Select(s =>
+            {
+                var item = new Dictionary<string, object?>
+                {
+                    ["id"] = s.Id,
+                    ["name"] = s.Name,
+                    ["url"] = s.Url,
+                    ["type"] = s.Type,
+                    ["enabled"] = s.Enabled,
+                    ["secondaryUrl"] = s.SecondaryUrl ?? "",
+                    ["apiKeyHeader"] = s.ApiKeyHeader ?? "",
+                };
+                if (s.ApiKey is not null)
+                {
+                    item["apiKey"] = s.ApiKey;
+                }
+                return item;
             }).ToList(),
         }, timeoutMs).ConfigureAwait(false);
         return PlaybackSettingsDto.From(root);
@@ -3194,6 +3360,17 @@ public sealed class BackendClient : IDisposable
             ["pluginId"] = pluginId,
         }, timeoutMs).ConfigureAwait(false);
         return PluginsStatePayload.From(root);
+    }
+
+    public async Task<PluginTestResponse> TestPluginAsync(string pluginId, int timeoutMs = 20000)
+    {
+        var root = await RequestAsync(new Dictionary<string, object?>
+        {
+            ["cmd"] = "plugins",
+            ["action"] = "test",
+            ["pluginId"] = pluginId,
+        }, timeoutMs).ConfigureAwait(false);
+        return PluginTestResponse.From(root);
     }
 
     public async Task<PluginsStatePayload> SetPluginEnabledAsync(string pluginId, bool enabled, int timeoutMs = 10000)

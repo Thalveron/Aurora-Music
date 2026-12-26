@@ -414,6 +414,19 @@ public sealed partial class MainWindow
         ThemedDialogs.SetToolTip(downBtn, T("降低优先级", "Decrease priority"));
         downBtn.Click += (_, _) => RunPluginUiTask("SettingsPlugins.MoveDown", () => MovePluginAsync(plugin.Id, 1));
 
+        var testBtn = new Button
+        {
+            Content = new FontIcon { Glyph = "\uE9D9", FontSize = 12 },
+            IsEnabled = !_pluginsBusy,
+            Padding = new Thickness(7, 6, 7, 6),
+            CornerRadius = new CornerRadius(6),
+            BorderThickness = new Thickness(0),
+            Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent),
+        };
+        ThemedDialogs.SetToolTip(testBtn, T("检测插件可用性", "Test plugin availability"));
+        testBtn.Click += (_, _) => RunPluginUiTask("SettingsPlugins.TestPlugin", () => TestPluginAvailabilityAsync(plugin));
+        controls.Children.Add(testBtn);
+
         var hasSrcUrl = !string.IsNullOrWhiteSpace(plugin.SrcUrl);
         var updateBtn = new Button
         {
@@ -702,8 +715,8 @@ public sealed partial class MainWindow
             body.Children.Add(new TextBlock
             {
                 Text = T(
-                    "输入单个插件 (.js) 或插件订阅清单 (.json) 的 HTTP/HTTPS 地址：",
-                    "Enter an HTTP/HTTPS URL for a single plugin (.js) or subscription manifest (.json):"),
+                    "输入单个插件 (.js) 或插件订阅清单 (.json) 的公网 HTTPS 地址：",
+                    "Enter a public HTTPS URL for a single plugin (.js) or subscription manifest (.json):"),
                 FontSize = 12.5,
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = (Brush)Application.Current.Resources["MutedBrush"],
@@ -824,6 +837,48 @@ public sealed partial class MainWindow
         {
             _pluginsBannerMessage = T("插件列表已更新", "Plugin list updated");
             _pluginsBannerIsError = false;
+        }
+    }
+
+    private async Task TestPluginAvailabilityAsync(PluginInfo plugin)
+    {
+        if (_backend is null || _pluginsBusy) return;
+        _pluginsBusy = true;
+        _pluginsBannerMessage = string.Format(
+            T("正在检测插件「{0}」可用性…", "Testing plugin \"{0}\" availability…"),
+            plugin.Name);
+        _pluginsBannerIsError = false;
+        BuildPluginsSettingsPage();
+        try
+        {
+            var res = await _backend.TestPluginAsync(plugin.Id);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _pluginsBusy = false;
+                var detailSuffix = string.IsNullOrWhiteSpace(res.Detail) ? "" : $" · {res.Detail}";
+                if (res.Available)
+                {
+                    _pluginsBannerMessage = $"{plugin.Name}: {T("检测可用", "Available")} ({res.Protocol}, {res.LatencyMs} ms){detailSuffix}";
+                    _pluginsBannerIsError = false;
+                }
+                else
+                {
+                    _pluginsBannerMessage = $"{plugin.Name}: {T("检测不可用", "Unavailable")}{detailSuffix}";
+                    _pluginsBannerIsError = true;
+                }
+                BuildPluginsSettingsPage();
+            });
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("SettingsPlugins.TestPluginAvailabilityAsync", "Plugin test failed", ex);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                _pluginsBusy = false;
+                _pluginsBannerMessage = $"{plugin.Name}: {T("检测失败", "Test failed")} ({ex.Message})";
+                _pluginsBannerIsError = true;
+                BuildPluginsSettingsPage();
+            });
         }
     }
 

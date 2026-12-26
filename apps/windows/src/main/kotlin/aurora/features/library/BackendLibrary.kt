@@ -76,7 +76,11 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                 }
             }
             ioScope.launch {
-                val (all, sections) = runCatching { deferred.await() }.getOrElse { ex ->
+                val (all, sections) = try {
+                    deferred.await()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (ex: Throwable) {
                     DiagLogger.warn("BackendLibrary.home", "Home load failed: ${ex.javaClass.simpleName}: ${ex.message}")
                     send(buildJsonObject {
                         put("type", "commandError")
@@ -777,19 +781,19 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
             val offset = (number(command, "offset") ?: 0).coerceAtLeast(0)
             val limit = (number(command, "limit") ?: 300).coerceIn(1, 2000)
             if (scope == "serverFavorites" || scope == "favorites") {
-                Thread({
-                    val base = runCatching {
-                        runBlocking {
-                            if (scope == "serverFavorites") {
-                                if (desk.connectedKeys().isEmpty() && desk.session.accounts.any { it.enabled }) {
-                                    desk.connectAccountsNow(force = true)
-                                }
-                                desk.fetchServerFavoritesNow()
-                            } else {
-                                desk.allFavoritesSyncedNow()
+                ioScope.launch(Dispatchers.IO) {
+                    val base = try {
+                        if (scope == "serverFavorites") {
+                            if (desk.connectedKeys().isEmpty() && desk.session.accounts.any { it.enabled }) {
+                                desk.connectAccountsNow(force = true)
                             }
+                            desk.fetchServerFavoritesNow()
+                        } else {
+                            desk.allFavoritesSyncedNow()
                         }
-                    }.getOrElse {
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
                         if (scope == "serverFavorites") desk.favoritesIn(null).filter { it.isServerTrack }
                         else desk.favoritesIn(null).distinctBy { it.fingerprint }
                     }
@@ -837,7 +841,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         put("total", filtered.size)
                         put("tracks", buildJsonArray { page.forEach { add(trackJson(it)) } })
                     }.toString())
-                }, "aurora-server-favorites").apply { isDaemon = true; start() }
+                }
                 return true
             }
             if ((scope == "server" || scope == "search") && desk.remoteTracks().isEmpty() && desk.session.accounts.any { it.enabled }) {
@@ -923,6 +927,8 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
             ioScope.launch {
                 val entries = try {
                     desk.fetchNowPlayingAcrossServers()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (ex: Exception) {
                     DiagLogger.warn(
                         "BackendLibrary.nowPlaying",
@@ -976,7 +982,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
             val expiresMs = command["expiresMs"]?.jsonPrimitive?.content?.toLongOrNull()?.takeIf { it > 0L }
             val explicitBase = text(command, "shareBaseUrl").orEmpty().trim()
             val savePublic = text(command, "savePublicAddress").equals("true", ignoreCase = true)
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 var shareUrl = ""
                 var shareId = ""
                 var errorMsg: String? = null
@@ -990,7 +996,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         ?: error(tr("未找到该歌曲所属的音乐服务器账号", "Music server account not found"))
                     var api = desk.serverApiFor(account.key)
                     if (api == null) {
-                        runBlocking { desk.connectAccountsNow(force = true) }
+                        desk.connectAccountsNow(force = true)
                         api = desk.serverApiFor(account.key)
                     }
                     requireNotNull(api) { tr("音乐服务器未连接，请先检查连接状态", "Music server is offline") }
@@ -1045,6 +1051,8 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         desk.save(force = true)
                         send(stateJson())
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (ex: Exception) {
                     DiagLogger.warn(
                         "BackendLibrary.createShare",
@@ -1059,13 +1067,13 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     if (shareUrl.isNotEmpty()) put("url", shareUrl)
                     if (errorMsg != null) put("error", errorMsg)
                 }.toString())
-            }, "aurora-create-share").apply { isDaemon = true; start() }
+            }
         }
         "setRating" -> {
             val req = number(command, "req") ?: 0
             val key = text(command, "key").orEmpty()
             val rating = number(command, "rating")
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 var appliedRating = -1
                 var errorMsg: String? = null
                 var logSource = "unknown"
@@ -1083,7 +1091,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         ?: error(tr("未找到该歌曲所属的音乐服务器账号", "Music server account not found"))
                     var api = desk.serverApiFor(account.key)
                     if (api == null) {
-                        runBlocking { desk.connectAccountsNow(force = true) }
+                        desk.connectAccountsNow(force = true)
                         api = desk.serverApiFor(account.key)
                     }
                     requireNotNull(api) { tr("音乐服务器未连接，请先检查连接状态", "Music server is offline") }
@@ -1091,6 +1099,8 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     desk.updateTrackRating(track.key, rating)
                     appliedRating = rating
                     send(stateJson())
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (ex: Exception) {
                     DiagLogger.warn(
                         "BackendLibrary.setRating",
@@ -1105,7 +1115,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     if (appliedRating >= 0) put("rating", appliedRating)
                     if (errorMsg != null) put("error", errorMsg)
                 }.toString())
-            }, "aurora-set-rating").apply { isDaemon = true; start() }
+            }
         }
         "serverAccounts" -> {
             val req = number(command, "req") ?: 0
@@ -1121,15 +1131,17 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
         }
         "serverPlaylists" -> {
             val req = number(command, "req") ?: 0
-            Thread({
-                val playlists = runCatching {
-                    runBlocking {
-                        if (desk.connectedKeys().isEmpty() && desk.session.accounts.any { it.enabled }) {
-                            desk.connectAccountsNow(force = true)
-                        }
-                        desk.refreshServerPlaylistsNow()
+            ioScope.launch(Dispatchers.IO) {
+                val playlists = try {
+                    if (desk.connectedKeys().isEmpty() && desk.session.accounts.any { it.enabled }) {
+                        desk.connectAccountsNow(force = true)
                     }
-                }.getOrDefault(desk.serverPlaylists)
+                    desk.refreshServerPlaylistsNow()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    desk.serverPlaylists
+                }
                 send(buildJsonObject {
                     put("type", "serverPlaylists")
                     put("req", req)
@@ -1156,18 +1168,22 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         }
                     })
                 }.toString())
-            }, "aurora-server-playlists").apply { isDaemon = true; start() }
+            }
         }
         "serverRadios" -> {
             val req = number(command, "req") ?: 0
-            Thread({
-                val radios = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val radios = try {
                     desk.session.accounts.filter { it.enabled }.flatMap { account ->
                         (desk.serverApiFor(account.key) as? Subsonic)?.let { api ->
                             api.radios().map { item -> account.key to item }
                         }.orEmpty()
                     }
-                }.getOrDefault(emptyList())
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    emptyList()
+                }
                 send(buildJsonObject {
                     put("type", "serverRadios")
                     put("req", req)
@@ -1183,7 +1199,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         }
                     })
                 }.toString())
-            }, "aurora-server-radios").apply { isDaemon = true; start() }
+            }
         }
         "songColumns" -> {
             val req = number(command, "req") ?: 0
@@ -1211,12 +1227,20 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
         }
         "scanLostSongs" -> {
             val req = number(command, "req") ?: 0
-            Thread({
-                val result = runCatching { runBlocking { desk.scanLostSongs() } }
+            ioScope.launch(Dispatchers.IO) {
+                var lost: Desk.LostSongs? = null
+                var error: String? = null
+                try {
+                    lost = desk.scanLostSongs()
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    error = t.localizedMessage ?: "扫描失败"
+                }
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
-                    result.onSuccess { lost ->
+                    if (lost != null) {
                         fun tracks(items: List<Track>) = buildJsonArray {
                             items.forEach { track ->
                                 add(buildJsonObject {
@@ -1228,60 +1252,72 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         }
                         put("missing", tracks(lost.missing))
                         put("inaccessible", tracks(lost.inaccessible))
-                    }.onFailure { put("error", it.localizedMessage ?: "扫描失败") }
+                    } else {
+                        put("error", error ?: "扫描失败")
+                    }
                 }.toString())
-            }, "aurora-lost-songs").apply { isDaemon = true; start() }
+            }
         }
         "serverPlaylistCreate" -> {
             val req = number(command, "req") ?: 0
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 val account = text(command, "account").orEmpty()
                 val name = text(command, "name").orEmpty().trim()
-                val error = runCatching {
+                val error = try {
                     require(name.isNotEmpty()) { "请输入歌单名称" }
                     when (val api = desk.serverApiFor(account)) {
                         is Subsonic -> api.createPlaylist(name)
                         is Jellyfin -> api.createPlaylist(name, emptyList())
                         else -> error("仅支持 Subsonic / Jellyfin 系服务器")
                     }
-                    runBlocking { desk.refreshServerPlaylistsNow() }
-                }.exceptionOrNull()?.localizedMessage
+                    desk.refreshServerPlaylistsNow()
+                    null
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    t.localizedMessage ?: t.javaClass.simpleName
+                }
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-server-playlist-create").apply { isDaemon = true; start() }
+            }
         }
         "serverPlaylistAdd" -> {
             val req = number(command, "req") ?: 0
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 val account = text(command, "account").orEmpty()
                 val playlistId = text(command, "playlist").orEmpty()
                 val trackKey = text(command, "track").orEmpty()
-                val error = runCatching {
+                val error = try {
                     val track = findTrack(trackKey) ?: error("歌曲不在当前曲库")
                     when (val api = desk.serverApiFor(account)) {
                         is Subsonic -> api.addSong(playlistId, track.id)
                         is Jellyfin -> api.addSong(playlistId, track.id)
                         else -> error("仅支持 Subsonic / Jellyfin 系服务器")
                     }
-                    runBlocking { desk.refreshServerPlaylistsNow() }
-                }.exceptionOrNull()?.localizedMessage
+                    desk.refreshServerPlaylistsNow()
+                    null
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    t.localizedMessage ?: t.javaClass.simpleName
+                }
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-server-playlist-add").apply { isDaemon = true; start() }
+            }
         }
         "serverPlaylistEdit" -> {
             val req = number(command, "req") ?: 0
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 val account = text(command, "account").orEmpty()
                 val id = text(command, "id").orEmpty()
                 val action = text(command, "action").orEmpty()
-                val error = runCatching {
+                val error = try {
                     when (val api = desk.serverApiFor(account)) {
                         is Subsonic -> when (action) {
                             "rename" -> api.renamePlaylist(id, text(command, "name").orEmpty())
@@ -1329,14 +1365,19 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         }
                         else -> error("仅支持 Subsonic / Jellyfin 系服务器")
                     }
-                    runBlocking { desk.refreshServerPlaylistsNow() }
-                }.exceptionOrNull()?.localizedMessage
+                    desk.refreshServerPlaylistsNow()
+                    null
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    t.localizedMessage ?: t.javaClass.simpleName
+                }
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-server-playlist-edit").apply { isDaemon = true; start() }
+            }
         }
         "serverPlaylistCovers" -> {
             val req = number(command, "req") ?: 0
@@ -1354,8 +1395,8 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                 }.toString())
                 return true
             }
-            Thread({
-                val keys = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val keys = try {
                     val api = desk.serverApiFor(account)
                     val songs = when (api) {
                         is Subsonic -> api.detail(ServerKind.PLAYLIST, id).songs
@@ -1365,7 +1406,11 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     }
                     if (songs.isNotEmpty()) desk.rememberRemote(songs)
                     pickCoverKeys(songs.map { it.track })
-                }.getOrDefault(emptyList())
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    emptyList()
+                }
                 serverPlaylistCoverKeys[cacheId] = keys
                 send(buildJsonObject {
                     put("type", "done")
@@ -1374,18 +1419,20 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         keys.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
                     })
                 }.toString())
-            }, "aurora-server-playlist-covers").apply { isDaemon = true; start() }
+            }
         }
         "serverPlaylistTracks" -> {
             val req = number(command, "req") ?: 0
             val account = text(command, "account").orEmpty()
             val id = text(command, "id").orEmpty()
             val forceRefresh = text(command, "refresh").equals("true", ignoreCase = true)
-            Thread({
-                val result = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                var tracks: List<Track> = emptyList()
+                var error: String? = null
+                try {
                     var api = desk.serverApiFor(account)
                     if (api == null) {
-                        runBlocking { desk.connectAccountsNow(force = true) }
+                        desk.connectAccountsNow(force = true)
                         api = desk.serverApiFor(account)
                     }
                     var updatedItem: ServerItem? = null
@@ -1404,23 +1451,27 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     serverPlaylistCoverKeys["$account|$id"] = pickCoverKeys(list)
                     desk.updateServerPlaylistMetadata(account, id, updatedItem, list.size)
                     if (forceRefresh) {
-                        runCatching { runBlocking { desk.refreshServerPlaylistsNow() } }
-                            .onFailure { ex ->
-                                DiagLogger.warn(
-                                    "BackendLibrary.serverPlaylistTracks",
-                                    "Refreshing server playlists metadata failed for account=$account: ${ex.javaClass.simpleName}: ${ex.message}",
-                                )
-                            }
+                        try {
+                            desk.refreshServerPlaylistsNow()
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (ex: Throwable) {
+                            DiagLogger.warn(
+                                "BackendLibrary.serverPlaylistTracks",
+                                "Refreshing server playlists metadata failed for account=$account: ${ex.javaClass.simpleName}: ${ex.message}",
+                            )
+                        }
                     }
-                    list
-                }.onFailure { ex ->
+                    tracks = list
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (ex: Throwable) {
                     DiagLogger.warn(
                         "BackendLibrary.serverPlaylistTracks",
                         "Failed fetching server playlist tracks account=$account id=$id: ${ex.javaClass.simpleName}: ${ex.message}",
                     )
+                    error = ex.localizedMessage ?: ex.javaClass.simpleName
                 }
-                val tracks = result.getOrDefault(emptyList())
-                val error = result.exceptionOrNull()?.localizedMessage
                 send(buildJsonObject {
                     put("type", "tracks")
                     put("req", req)
@@ -1428,7 +1479,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     put("total", tracks.size)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-server-playlist-tracks").apply { isDaemon = true; start() }
+            }
         }
         "trackDownloadVersions" -> {
             val req = number(command, "req") ?: 0
@@ -1482,7 +1533,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
             val rawQuality = text(command, "quality").orEmpty().trim()
             val exactVersionMode = rawQuality.equals("exact", ignoreCase = true)
             val targetTier = if (exactVersionMode) "exact" else normalizeDownloadQuality(rawQuality.ifBlank { desk.session.downloadQuality })
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 fun formatLrcTime(ms: Long): String {
                     val safe = ms.coerceAtLeast(0L)
                     val minutes = safe / 60000L
@@ -1513,8 +1564,8 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     }
                     return sb.toString()
                 }
-                fun saveSidecarLrc(audioPath: java.nio.file.Path, track: Track, server: Subsonic?): Boolean {
-                    val cues = runCatching {
+                suspend fun saveSidecarLrc(audioPath: java.nio.file.Path, track: Track, server: Subsonic?): Boolean {
+                    val cues = try {
                         val fromServer = if (track.source.isEmpty()) {
                             localExtras(track).first
                         } else if (server != null) {
@@ -1528,14 +1579,23 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         } else {
                             val sources = desk.session.effectiveLyricSources()
                             if (sources.isNotEmpty()) {
-                                runBlocking {
-                                    withTimeoutOrNull(10_000L) { onlineLyrics(track, track.durationMs, sources) }.orEmpty()
-                                }
+                                withTimeoutOrNull(10_000L) {
+                                    onlineLyrics(
+                                        track = track,
+                                        durationMs = track.durationMs,
+                                        sources = sources,
+                                        apiKeyProvider = { id -> desk.file.restoredExternalApiKey("lyric", id) },
+                                    )
+                                }.orEmpty()
                             } else {
                                 emptyList()
                             }
                         }
-                    }.getOrDefault(emptyList())
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (_: Throwable) {
+                        emptyList()
+                    }
                     if (cues.isEmpty()) return false
                     val fileName = audioPath.fileName.toString()
                     val stem = fileName.substringBeforeLast('.', fileName)
@@ -1574,7 +1634,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         put("errorCode", "DOWNLOAD_DIR_NOT_SET")
                         put("error", tr("尚未设置下载目录，请先选择保存位置", "No download folder is set yet. Please choose a save location first."))
                     }.toString())
-                    return@Thread
+                    return@launch
                 }
                 var downloaded = 0
                 var lyricsSaved = 0
@@ -1652,7 +1712,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         continue
                     }
                     emitProgress(index, track, 0L, -1L)
-                    val res = runCatching {
+                    try {
                         val savedPath: java.nio.file.Path = when (api) {
                             is Subsonic -> {
                                 api.download(
@@ -1684,8 +1744,9 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         if (saveSidecarLrc(savedPath, track, api as? Subsonic)) {
                             lyricsSaved++
                         }
-                    }
-                    res.exceptionOrNull()?.let { ex ->
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (ex: Throwable) {
                         failed++
                         if (firstError == null) firstError = ex.localizedMessage ?: ex.javaClass.simpleName
                     }
@@ -1710,15 +1771,14 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     if (lastSavedPath != null) put("savedPath", lastSavedPath)
                     if (firstError != null && downloaded == 0) put("error", firstError)
                 }.toString())
-            }, "aurora-download-batch").apply { isDaemon = true; start() }
+            }
         }
         "downloadRadio" -> {
             val req = number(command, "req") ?: 0
-            Thread({
-                val error = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                try {
                     val url = text(command, "url").orEmpty().trim()
-                    require(url.isNotBlank()) { "下载地址为空" }
-                    publicContent(java.net.URI(url))
+                    require(url.isNotBlank()) { tr("下载地址为空", "Download URL is empty") }
                     val rawName = text(command, "name").orEmpty().ifBlank { "radio-episode" }
                     val dot = rawName.lastIndexOf('.')
                     val baseName = if (dot > 0) rawName.substring(0, dot) else rawName
@@ -1727,21 +1787,23 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     } else "mp3"
                     val directory = resolveConfiguredDownloadDir(desk.session.downloadDir)
                         ?: throw IllegalStateException(tr("尚未设置下载目录，请先选择保存位置", "No download folder is set yet. Please choose a save location first."))
-                    val saved = downloadMedia(url, directory, baseName, ext)
+                    val saved = downloadExternalPublicMedia(url, directory, baseName, ext)
                     send(buildJsonObject {
                         put("type", "done")
                         put("req", req)
                         put("path", saved.toAbsolutePath().toString())
                     }.toString())
-                }.exceptionOrNull()?.localizedMessage
-                if (error != null) {
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    val error = if (t is SecurityException) localizedRadioUrlError(t) else (t.localizedMessage ?: t.javaClass.simpleName)
                     send(buildJsonObject {
                         put("type", "done")
                         put("req", req)
                         put("error", error)
                     }.toString())
                 }
-            }, "aurora-radio-download").apply { isDaemon = true; start() }
+            }
         }
         "playlistVisibility" -> {
             val name = text(command, "name").orEmpty()
@@ -1839,13 +1901,17 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                 val nowFav = desk.isFavorite(track)
                 val api = desk.apiFor(track) as? Subsonic
                 if (api != null && track.streamUrl.isEmpty()) {
-                    Thread({
-                        runCatching { api.setStar(null, track.id, nowFav) }.onFailure { ex ->
+                    ioScope.launch(Dispatchers.IO) {
+                        try {
+                            api.setStar(null, track.id, nowFav)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (ex: Throwable) {
                             DiagLogger.warn("Favorites", "Server star sync failed for ${track.id}", ex)
                             desk.notify(tr("收藏状态同步到服务器失败", "Failed to sync favorite status to server"))
                             send(stateJson())
                         }
-                    }, "aurora-star-sync").apply { isDaemon = true; start() }
+                    }
                 }
             }
         }
@@ -1867,10 +1933,14 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     api to track.id
                 }
                 if (serverSync.isNotEmpty()) {
-                    Thread({
+                    ioScope.launch(Dispatchers.IO) {
                         var failedCount = 0
                         for ((api, id) in serverSync) {
-                            runCatching { api.setStar(null, id, true) }.onFailure { ex ->
+                            try {
+                                api.setStar(null, id, true)
+                            } catch (ce: kotlinx.coroutines.CancellationException) {
+                                throw ce
+                            } catch (ex: Throwable) {
                                 failedCount++
                                 DiagLogger.warn("Favorites", "Server batch star sync failed for $id", ex)
                             }
@@ -1879,7 +1949,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                             desk.notify(tr("收藏状态同步到服务器失败", "Failed to sync favorite status to server"))
                             send(stateJson())
                         }
-                    }, "aurora-star-batch-sync").apply { isDaemon = true; start() }
+                    }
                 }
             }
             send(buildJsonObject {
@@ -1911,10 +1981,14 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     api to track.id
                 }
             if (serverTargets.isNotEmpty()) {
-                Thread({
+                ioScope.launch(Dispatchers.IO) {
                     var failedCount = 0
                     for ((api, id) in serverTargets) {
-                        runCatching { api.setStar(null, id, false) }.onFailure { ex ->
+                        try {
+                            api.setStar(null, id, false)
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            throw ce
+                        } catch (ex: Throwable) {
                             failedCount++
                             DiagLogger.warn("Favorites", "Server batch unstar sync failed for $id", ex)
                         }
@@ -1923,7 +1997,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         desk.notify(tr("收藏状态同步到服务器失败", "Failed to sync favorite status to server"))
                         send(stateJson())
                     }
-                }, "aurora-unstar-batch-sync").apply { isDaemon = true; start() }
+                }
             }
             send(buildJsonObject {
                 put("type", "done")
@@ -1935,37 +2009,30 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
             val req = number(command, "req") ?: 0
             val key = text(command, "key").orEmpty()
             val track = findTrack(key)
-            coverExecutor.submit {
-                val path = if (track == null) {
-                    if (key.isNotBlank()) {
-                        val safeKey = DiagLogger.redactSource(key.substringBefore('\u0000'))
-                        DiagLogger.warnThrottled(
-                            "Cover.ipc",
-                            "missing-track|$safeKey",
-                            "Cover IPC track not found source=$safeKey",
-                        )
-                    }
-                    ""
-                } else {
-                    try {
-                        coverFor(track)
-                    } catch (t: Throwable) {
-                        val safeSource = DiagLogger.redactSource(track.source)
-                        val safeId = if (track.source.isEmpty()) File(track.id).name else track.coverId.ifBlank { track.id }
-                        DiagLogger.warnThrottled(
-                            "Cover.ipc",
-                            "ipc|$safeSource|$safeId|${t.javaClass.simpleName}",
-                            "Cover IPC failed source=$safeSource id=$safeId: ${t.javaClass.simpleName}: ${t.message.orEmpty()}",
-                        )
-                        ""
-                    }
+            if (track == null) {
+                if (key.isNotBlank()) {
+                    val safeKey = DiagLogger.redactSource(key.substringBefore('\u0000'))
+                    DiagLogger.warnThrottled(
+                        "Cover.ipc",
+                        "missing-track|$safeKey",
+                        "Cover IPC track not found source=$safeKey",
+                    )
                 }
                 send(buildJsonObject {
                     put("type", "cover")
                     put("req", req)
                     put("key", key)
-                    put("path", path)
+                    put("path", "")
                 }.toString())
+            } else {
+                resolveCoverAsync(track) { path ->
+                    send(buildJsonObject {
+                        put("type", "cover")
+                        put("req", req)
+                        put("key", key)
+                        put("path", path)
+                    }.toString())
+                }
             }
         }
         "matchCover" -> {
@@ -1990,7 +2057,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
         }
         "scanFolders" -> {
             val req = number(command, "req") ?: 0
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 var scannedFolders = 0
                 var warningsCount = 0
                 val activeFolders = desk.session.folders.toList()
@@ -1998,11 +2065,15 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     val dir = File(folder)
                     if (!dir.isDirectory) continue
                     scannedFolders++
-                    runCatching {
+                    try {
                         val index = desk.library
                         val scan = scanFolder(dir.toPath(), index.filter { it.source.isEmpty() }.associateBy { it.id })
                         warningsCount += scan.warnings.size
                         desk.importFolder(dir.toPath(), scan, announce = false)
+                    } catch (ce: kotlinx.coroutines.CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        DiagLogger.warn("Library.scanFolders", "Scan folder failed: ${e.javaClass.simpleName}: ${e.message}")
                     }
                 }
                 // Prune stale/deleted local file entries whose files no longer exist on disk atomically.
@@ -2020,23 +2091,27 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     put("tracks", localCount)
                     put("warnings", warningsCount)
                 }.toString())
-            }, "aurora-scan-folders").apply { isDaemon = true; start() }
+            }
         }
         "addFolder" -> {
             val req = number(command, "req") ?: 0
             val path = text(command, "path").orEmpty()
-            Thread({
-                runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                try {
                     val dir = File(path)
                     if (dir.isDirectory) {
                         val index = desk.library
                         val scan = scanFolder(dir.toPath(), index.filter { it.source.isEmpty() }.associateBy { it.id })
                         desk.importFolder(dir.toPath(), scan, announce = false)
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    DiagLogger.warn("Library.addFolder", "Add folder failed: ${e.javaClass.simpleName}: ${e.message}")
                 }
                 libraryRevision.incrementAndGet()
                 send(buildJsonObject { put("type", "done"); put("req", req) }.toString())
-            }, "aurora-add-folder").apply { isDaemon = true; start() }
+            }
         }
         "removeFolder" -> {
             val path = text(command, "path").orEmpty()
@@ -2044,10 +2119,15 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
         }
         "refreshServer" -> {
             val req = number(command, "req") ?: 0
-            Thread({
-                val error = runCatching {
-                    runBlocking { desk.forceRefreshServersNow() }
-                }.exceptionOrNull()?.localizedMessage
+            ioScope.launch(Dispatchers.IO) {
+                val error = try {
+                    desk.forceRefreshServersNow()
+                    null
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    t.localizedMessage ?: t.javaClass.simpleName
+                }
                 libraryRevision.incrementAndGet()
                 send(buildJsonObject {
                     put("type", "done")
@@ -2057,24 +2137,27 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     put("playlists", desk.serverPlaylists.values.sumOf { it.size })
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-refresh-server").apply { isDaemon = true; start() }
+            }
         }
         "scanServerAccount" -> {
             val req = number(command, "req") ?: 0
             val key = text(command, "key").orEmpty()
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 var songs = 0
                 var albums = 0
                 var serverCount = -1L
-                val error = runCatching {
+                val error = try {
                     require(key.isNotBlank()) { "缺少服务器账号标识" }
-                    runBlocking {
-                        val result = desk.forceScanSingleAccountNow(key)
-                        songs = result.first
-                        albums = result.second
-                        serverCount = result.third
-                    }
-                }.exceptionOrNull()?.localizedMessage
+                    val result = desk.forceScanSingleAccountNow(key)
+                    songs = result.first
+                    albums = result.second
+                    serverCount = result.third
+                    null
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (t: Throwable) {
+                    t.localizedMessage ?: t.javaClass.simpleName
+                }
                 libraryRevision.incrementAndGet()
                 send(buildJsonObject {
                     put("type", "done")
@@ -2086,23 +2169,25 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                     put("totalTracks", desk.remoteTracks().size)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-scan-account").apply { isDaemon = true; start() }
+            }
         }
         "checkServerSync" -> {
             val req = number(command, "req") ?: 0
             val reason = text(command, "reason").orEmpty().ifBlank { "poll" }
             val includePlaylists = text(command, "includePlaylists")?.equals("true", ignoreCase = true) == true
             val force = text(command, "force")?.equals("true", ignoreCase = true) == true
-            Thread({
-                val result = runCatching {
-                    runBlocking {
-                        desk.checkServerSyncNow(
-                            reason = reason,
-                            includePlaylists = includePlaylists,
-                            force = force,
-                        )
-                    }
-                }.getOrDefault(Desk.SyncCheckResult())
+            ioScope.launch(Dispatchers.IO) {
+                val result = try {
+                    desk.checkServerSyncNow(
+                        reason = reason,
+                        includePlaylists = includePlaylists,
+                        force = force,
+                    )
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (_: Throwable) {
+                    Desk.SyncCheckResult()
+                }
                 if (req > 0) {
                     send(buildJsonObject {
                         put("type", "done")
@@ -2116,14 +2201,14 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         put("playlists", desk.serverPlaylists.values.sumOf { it.size })
                     }.toString())
                 }
-            }, "aurora-check-server-sync").apply { isDaemon = true; start() }
+            }
         }
         "artistInfo" -> {
             val req = number(command, "req") ?: 0
             val artist = text(command, "artist").orEmpty().trim()
             val explicitArtistId = text(command, "artistId").orEmpty().trim()
             val explicitSource = text(command, "source").orEmpty().trim()
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 var info = ArtistInfo()
                 try {
                     var targetApi: Subsonic? = if (explicitSource.isNotEmpty()) {
@@ -2159,6 +2244,8 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                             info = targetApi.getArtistInfo(resolvedArtistId)
                         }
                     }
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
                 } catch (ex: Exception) {
                     DiagLogger.warn(
                         "BackendLibrary.artistInfo",
@@ -2176,7 +2263,7 @@ internal fun BackendContext.handleLibraryCommand(cmd: String?, command: JsonObje
                         info.similarArtists.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) }
                     })
                 }.toString())
-            }, "aurora-artist-info").apply { isDaemon = true; start() }
+            }
         }
         else -> return false
     }
@@ -2415,6 +2502,76 @@ internal fun downloadMedia(
         }
     } finally {
         connection.disconnect()
+        java.nio.file.Files.deleteIfExists(part)
+    }
+}
+
+internal fun downloadExternalPublicMedia(
+    url: String,
+    dir: java.nio.file.Path,
+    title: String,
+    ext: String,
+    client: okhttp3.OkHttpClient = HttpClients.externalPublicClient(30L),
+    maxBytes: Long = MAX_DOWNLOAD_BYTES,
+): java.nio.file.Path {
+    require(ext.matches(Regex("[a-zA-Z0-9]{1,12}")))
+    var currentUrl = HttpClients.validatePublicHttpsUrl(url, resolveDns = false)
+    val maxRedirects = 4
+    val part = java.nio.file.Files.createTempFile(dir, ".aurora-ext-", ".tmp")
+    try {
+        var saved = false
+        for (hop in 0..maxRedirects) {
+            val req = okhttp3.Request.Builder()
+                .url(currentUrl)
+                .header("User-Agent", "AuroraMusic/1.0")
+                .get()
+                .build()
+            val redirectTarget: okhttp3.HttpUrl? = client.newCall(req).execute().use { resp ->
+                if (resp.code in listOf(301, 302, 303, 307, 308)) {
+                    check(hop < maxRedirects) { "Too many redirects" }
+                    val loc = resp.header("Location")?.trim().orEmpty()
+                    check(loc.isNotEmpty()) { "Empty redirect Location" }
+                    val resolved = currentUrl.resolve(loc)
+                        ?: throw SecurityException("Invalid redirect target")
+                    HttpClients.validatePublicHttpsUrl(resolved.toString(), resolveDns = false)
+                } else {
+                    check(resp.code == 200) { "Download HTTP ${resp.code}" }
+                    val body = resp.body ?: error("Empty download response")
+                    val size = body.contentLength()
+                    require(size <= maxBytes) { "Download exceeds size limit" }
+                    body.byteStream().use { input ->
+                        java.nio.file.Files.newOutputStream(part).use { out ->
+                            val buffer = ByteArray(65536)
+                            var total = 0L
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                check(total <= maxBytes) { "Download exceeds size limit" }
+                                out.write(buffer, 0, count)
+                            }
+                            check(total > 0 && (size < 0 || total == size)) { "Incomplete download" }
+                        }
+                    }
+                    saved = true
+                    null
+                }
+            }
+            if (saved) break
+            currentUrl = redirectTarget ?: error("Download redirect aborted")
+        }
+        check(saved) { "Download did not complete" }
+        return uniqueDestination(dir, title, ".$ext") { target ->
+            if (java.nio.file.Files.exists(target)) throw java.nio.file.FileAlreadyExistsException(target.toString())
+            try {
+                java.nio.file.Files.move(part, target, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: java.nio.file.FileAlreadyExistsException) {
+                throw e
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(part, target)
+            }
+        }
+    } finally {
         java.nio.file.Files.deleteIfExists(part)
     }
 }

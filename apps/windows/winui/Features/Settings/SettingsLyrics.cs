@@ -61,6 +61,7 @@ public sealed partial class MainWindow
         {
             BuildLyricsSourceRows();
             BuildLyricsSourceListRows();
+            BuildCoverSourceListRows();
             BuildLyricsPageRows();
             BuildLyricsPagePreviewRows();
             BuildLyricsDesktopRows();
@@ -92,6 +93,18 @@ public sealed partial class MainWindow
             RowContent = new TextBlock
             {
                 Text = s.LyricSources.Count(source => source.Enabled) + " " + T("个来源已启用", "sources enabled"),
+                Style = (Style)Application.Current.Resources["SettingsValueTextStyle"],
+            },
+        });
+        AddSettingsRow(_lyricsSourceRows, new SettingsRow
+        {
+            Icon = "\uE91B",
+            Title = T("封面获取顺序", "Cover art priority"),
+            Description = T("按在线封面源列表从上到下依次匹配，失败自动回退。",
+                "Cover sources are queried top to bottom; failures fall back to the next source."),
+            RowContent = new TextBlock
+            {
+                Text = s.CoverSources.Count(source => source.Enabled) + " " + T("个来源已启用", "sources enabled"),
                 Style = (Style)Application.Current.Resources["SettingsValueTextStyle"],
             },
         });
@@ -703,23 +716,46 @@ public sealed partial class MainWindow
         if (_backend is null || _playbackSettings is null) return;
         var name = new TextBox { Text = source?.Name ?? "", PlaceholderText = T("来源名称（如：自建 LRCLIB）", "Source name") };
         var url = new TextBox { Text = source?.Url ?? "", PlaceholderText = "https://lyrics.example.com" };
-        var type = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 240 });
+        var type = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 320 });
+        var initialType = (source?.Type ?? "LRCLIB").Trim().ToUpperInvariant() switch
+        {
+            "NETEASE" => "GENERIC_JSON",
+            "LRCAPI" => "PLAIN_LRC",
+            var other => other,
+        };
         foreach (var (label, value) in new[]
                  {
-                     (T("网易云音乐（/api/search + /api/song/lyric）", "NetEase Cloud Music"), "NETEASE"),
                      ("LRCLIB（/api/get & /api/search）", "LRCLIB"),
-                     ("LrcAPI（/lyrics?title=&artist=）", "LRCAPI"),
+                     (T("通用 JSON 歌词接口", "Generic JSON LRC"), "GENERIC_JSON"),
+                     (T("纯文本 LRC 模板（{title}/{artist}）", "Plain-text LRC ({title}/{artist})"), "PLAIN_LRC"),
                  })
         {
             type.Items.Add(new ComboBoxItem { Content = label, Tag = value });
-            if ((source?.Type ?? "LRCLIB") == value) type.SelectedIndex = type.Items.Count - 1;
+            if (initialType == value) type.SelectedIndex = type.Items.Count - 1;
         }
-        if (type.SelectedIndex < 0) type.SelectedIndex = 1;
+        if (type.SelectedIndex < 0) type.SelectedIndex = 0;
+
+        var apiKeyHeaderBox = new TextBox
+        {
+            Text = source?.ApiKeyHeader ?? "",
+            PlaceholderText = T("API Key 请求头名称（可选，如 X-API-Key）", "API key header name (optional, e.g. X-API-Key)"),
+        };
+        var apiKeyBox = new PasswordBox
+        {
+            PlaceholderText = source?.HasApiKey == true
+                ? T("已保存加密密钥（留空保持不变）", "Encrypted key saved (leave blank to keep)")
+                : T("API Key 密钥（可选，Windows DPAPI 加密保存）", "API key secret (optional, encrypted via DPAPI)"),
+        };
+        var clearApiKeyCheck = new CheckBox
+        {
+            Content = T("清除已保存的 API Key", "Clear saved API key"),
+            Visibility = source?.HasApiKey == true ? Visibility.Visible : Visibility.Collapsed,
+        };
 
         var hint = new TextBlock
         {
-            Text = T("请输入 http:// 或 https:// 基础地址（无需填写查询参数，客户端将自动拼接歌名/艺人/时长）。",
-                "Enter an http:// or https:// base URL (query parameters are appended automatically)."),
+            Text = T("请输入 https:// 接口地址或模板（支持 {title}、{artist}、{album}、{duration} 占位符；仅私网字面量 IP 或 localhost 允许 http://）。",
+                "Enter an https:// endpoint or template ({title}, {artist}, {album}, {duration}; http:// is allowed only for literal private LAN IPs or localhost)."),
             FontSize = 11.5,
             TextWrapping = TextWrapping.Wrap,
             Foreground = (Brush)Application.Current.Resources["MutedBrush"],
@@ -753,7 +789,14 @@ public sealed partial class MainWindow
             try
             {
                 var selectedType = (type.SelectedItem as ComboBoxItem)?.Tag as string ?? "LRCLIB";
-                var msg = await _backend.TestLyricSourceAsync(source?.Id ?? "preview", name.Text.Trim(), validUrl, selectedType);
+                var draftKey = string.IsNullOrWhiteSpace(apiKeyBox.Password) ? null : apiKeyBox.Password.Trim();
+                var msg = await _backend.TestLyricSourceAsync(
+                    source?.Id ?? "preview",
+                    name.Text.Trim(),
+                    validUrl,
+                    selectedType,
+                    apiKeyHeaderBox.Text.Trim(),
+                    draftKey);
                 statusText.Text = msg;
                 statusText.Foreground = (Brush)Application.Current.Resources[
                     msg.StartsWith(T("连接失败", "Connection failed"), StringComparison.Ordinal) ? "DangerBrush" : "OkBrush"];
@@ -774,6 +817,9 @@ public sealed partial class MainWindow
         panel.Children.Add(name);
         panel.Children.Add(url);
         panel.Children.Add(type);
+        panel.Children.Add(apiKeyHeaderBox);
+        panel.Children.Add(apiKeyBox);
+        panel.Children.Add(clearApiKeyCheck);
         panel.Children.Add(hint);
         panel.Children.Add(testBtn);
         panel.Children.Add(statusText);
@@ -812,6 +858,11 @@ public sealed partial class MainWindow
         {
             var sources = _playbackSettings.LyricSources.ToList();
             var selectedType = (type.SelectedItem as ComboBoxItem)?.Tag as string ?? "LRCLIB";
+            var cleanHeader = apiKeyHeaderBox.Text.Trim();
+            string? apiKeyUpdate = clearApiKeyCheck.IsChecked == true
+                ? ""
+                : (!string.IsNullOrWhiteSpace(apiKeyBox.Password) ? apiKeyBox.Password.Trim() : null);
+            var hasKey = apiKeyUpdate is not null ? apiKeyUpdate.Length > 0 : (source?.HasApiKey ?? false);
             if (source is null)
             {
                 sources.Add(new LyricSourceDto
@@ -822,6 +873,9 @@ public sealed partial class MainWindow
                     Type = selectedType,
                     Enabled = true,
                     BuiltIn = false,
+                    ApiKeyHeader = cleanHeader,
+                    HasApiKey = hasKey,
+                    ApiKey = apiKeyUpdate,
                 });
             }
             else
@@ -836,6 +890,9 @@ public sealed partial class MainWindow
                     Type = selectedType,
                     Enabled = source.Enabled,
                     BuiltIn = source.BuiltIn,
+                    ApiKeyHeader = cleanHeader,
+                    HasApiKey = hasKey,
+                    ApiKey = apiKeyUpdate,
                 };
             }
             await _settingsStore.SetLyricSourcesAsync(sources);
@@ -845,6 +902,324 @@ public sealed partial class MainWindow
         {
             AppLogger.Error("SettingsLyrics.EditSource.Save", $"Failed saving source {cleanUrl}", ex);
         }
+    }
+
+    private async Task EditCoverSourcePageAsync(CoverSourceDto? source, bool isNew)
+    {
+        if (_backend is null || _playbackSettings is null) return;
+        var name = new TextBox
+        {
+            Text = source?.Name ?? "",
+            PlaceholderText = T("来源名称（如：自建封面源）", "Cover source name"),
+        };
+        var url = new TextBox
+        {
+            Text = source?.Url ?? "",
+            PlaceholderText = "https://covers.example.com/api/cover",
+        };
+        var type = AuroraWinUI.Core.ThemedDialogs.ThemeCombo(new ComboBox { Width = 340 });
+        var initialType = string.IsNullOrWhiteSpace(source?.Type) ? "GENERIC_JSON" : source!.Type.Trim().ToUpperInvariant();
+        foreach (var (label, value) in new[]
+                 {
+                     (T("通用 JSON 封面接口", "Generic JSON Cover API"), "GENERIC_JSON"),
+                     ("MusicBrainz + Cover Art Archive", "MUSICBRAINZ_CAA"),
+                     (T("图片直链模板（{title}/{artist}/{album}）", "Direct Image Template ({title}/{artist}/{album})"), "DIRECT_IMAGE"),
+                 })
+        {
+            type.Items.Add(new ComboBoxItem { Content = label, Tag = value });
+            if (initialType == value) type.SelectedIndex = type.Items.Count - 1;
+        }
+        if (type.SelectedIndex < 0) type.SelectedIndex = 0;
+
+        var secondaryUrl = new TextBox
+        {
+            Text = source?.SecondaryUrl ?? "",
+            PlaceholderText = T("二级 CAA 图片基地址（可选，如 https://caa.example.com）", "Secondary CAA base URL (optional, HTTPS)"),
+            Visibility = (initialType == "MUSICBRAINZ_CAA" || !string.IsNullOrWhiteSpace(source?.SecondaryUrl))
+                ? Visibility.Visible
+                : Visibility.Collapsed,
+        };
+        type.SelectionChanged += (_, _) =>
+        {
+            var sel = (type.SelectedItem as ComboBoxItem)?.Tag as string ?? "GENERIC_JSON";
+            secondaryUrl.Visibility = (sel == "MUSICBRAINZ_CAA" || !string.IsNullOrWhiteSpace(secondaryUrl.Text))
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        };
+
+        var apiKeyHeaderBox = new TextBox
+        {
+            Text = source?.ApiKeyHeader ?? "",
+            PlaceholderText = T("API Key 请求头名称（可选，如 X-API-Key）", "API key header name (optional, e.g. X-API-Key)"),
+        };
+        var apiKeyBox = new PasswordBox
+        {
+            PlaceholderText = source?.HasApiKey == true
+                ? T("已保存加密密钥（留空保持不变）", "Encrypted key saved (leave blank to keep)")
+                : T("API Key 密钥（可选，Windows DPAPI 加密保存）", "API key secret (optional, encrypted via DPAPI)"),
+        };
+        var clearApiKeyCheck = new CheckBox
+        {
+            Content = T("清除已保存的 API Key", "Clear saved API key"),
+            Visibility = source?.HasApiKey == true ? Visibility.Visible : Visibility.Collapsed,
+        };
+
+        var hint = new TextBlock
+        {
+            Text = T("封面源必须使用公网 https:// 地址或模板（支持 {title}、{artist}、{album}、{duration} 占位符；禁止内网或回环地址）。",
+                "Cover sources require a public https:// endpoint or template ({title}, {artist}, {album}, {duration}; private/loopback hosts are blocked)."),
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = (Brush)Application.Current.Resources["MutedBrush"],
+        };
+        var statusText = new TextBlock
+        {
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            Visibility = Visibility.Collapsed,
+        };
+
+        var testBtn = new Button
+        {
+            Content = T("测试连接", "Test connection"),
+            CornerRadius = new CornerRadius(7),
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        testBtn.Click += async (_, _) =>
+        {
+            if (!TryValidateCoverSourceUrl(url.Text, secondaryUrl.Text, out var validUrl, out var validSec, out var err))
+            {
+                statusText.Text = err;
+                statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+                statusText.Visibility = Visibility.Visible;
+                return;
+            }
+            testBtn.IsEnabled = false;
+            statusText.Text = T("正在测试连接…", "Testing connection…");
+            statusText.Foreground = (Brush)Application.Current.Resources["MutedBrush"];
+            statusText.Visibility = Visibility.Visible;
+            try
+            {
+                var selectedType = (type.SelectedItem as ComboBoxItem)?.Tag as string ?? "GENERIC_JSON";
+                var draftKey = string.IsNullOrWhiteSpace(apiKeyBox.Password) ? null : apiKeyBox.Password.Trim();
+                var msg = await _backend.TestCoverSourceAsync(
+                    source?.Id ?? "preview",
+                    name.Text.Trim(),
+                    validUrl,
+                    selectedType,
+                    validSec,
+                    apiKeyHeaderBox.Text.Trim(),
+                    draftKey);
+                statusText.Text = msg;
+                var isErr = msg.StartsWith(T("连接失败", "Connection failed"), StringComparison.Ordinal) ||
+                            msg.Contains("失败", StringComparison.Ordinal) ||
+                            msg.Contains("failed", StringComparison.OrdinalIgnoreCase);
+                statusText.Foreground = (Brush)Application.Current.Resources[isErr ? "DangerBrush" : "OkBrush"];
+            }
+            catch (Exception ex)
+            {
+                AppLogger.Error("SettingsLyrics.EditCoverSource.Test", $"Test failed for {validUrl}", ex);
+                statusText.Text = T("测试失败：", "Test failed: ") + ex.Message;
+                statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+            }
+            finally
+            {
+                testBtn.IsEnabled = true;
+            }
+        };
+
+        var panel = new StackPanel { Spacing = 10, MinWidth = 420 };
+        panel.Children.Add(name);
+        panel.Children.Add(type);
+        panel.Children.Add(url);
+        panel.Children.Add(secondaryUrl);
+        panel.Children.Add(apiKeyHeaderBox);
+        panel.Children.Add(apiKeyBox);
+        panel.Children.Add(clearApiKeyCheck);
+        panel.Children.Add(hint);
+        panel.Children.Add(testBtn);
+        panel.Children.Add(statusText);
+
+        var dialog = ThemedDialogs.ApplyTheme(new ContentDialog
+        {
+            Title = isNew ? T("添加封面来源", "Add cover source") : T("编辑封面来源", "Edit cover source"),
+            Content = panel,
+            PrimaryButtonText = T("保存", "Save"),
+            CloseButtonText = T("取消", "Cancel"),
+            DefaultButton = ContentDialogButton.Primary,
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.RequestedTheme,
+        });
+        dialog.PrimaryButtonClick += (_, clickArgs) =>
+        {
+            if (string.IsNullOrWhiteSpace(name.Text))
+            {
+                clickArgs.Cancel = true;
+                statusText.Text = T("请输入封面来源名称", "Please enter a cover source name");
+                statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+                statusText.Visibility = Visibility.Visible;
+                return;
+            }
+            if (!TryValidateCoverSourceUrl(url.Text, secondaryUrl.Text, out string _, out string _, out var err))
+            {
+                clickArgs.Cancel = true;
+                statusText.Text = err;
+                statusText.Foreground = (Brush)Application.Current.Resources["DangerBrush"];
+                statusText.Visibility = Visibility.Visible;
+            }
+        };
+        if (await ThemedDialogs.ShowSafeAsync(dialog, Root.XamlRoot, applyTheme: false, context: "SettingsLyrics.AddCoverSource") != ContentDialogResult.Primary) return;
+        if (!TryValidateCoverSourceUrl(url.Text, secondaryUrl.Text, out var cleanUrl, out var cleanSecondary, out _)) return;
+
+        try
+        {
+            var sources = _playbackSettings.CoverSources.ToList();
+            var selectedType = (type.SelectedItem as ComboBoxItem)?.Tag as string ?? "GENERIC_JSON";
+            var cleanHeader = apiKeyHeaderBox.Text.Trim();
+            string? apiKeyUpdate = clearApiKeyCheck.IsChecked == true
+                ? ""
+                : (!string.IsNullOrWhiteSpace(apiKeyBox.Password) ? apiKeyBox.Password.Trim() : null);
+            var hasKey = apiKeyUpdate is not null ? apiKeyUpdate.Length > 0 : (source?.HasApiKey ?? false);
+            if (source is null)
+            {
+                sources.Add(new CoverSourceDto
+                {
+                    Id = "cover-" + Guid.NewGuid().ToString("N"),
+                    Name = name.Text.Trim(),
+                    Url = cleanUrl,
+                    Type = selectedType,
+                    Enabled = true,
+                    SecondaryUrl = cleanSecondary,
+                    ApiKeyHeader = cleanHeader,
+                    HasApiKey = hasKey,
+                    ApiKey = apiKeyUpdate,
+                });
+            }
+            else
+            {
+                var index = sources.FindIndex(item => item.Id == source.Id);
+                if (index < 0) return;
+                sources[index] = new CoverSourceDto
+                {
+                    Id = source.Id,
+                    Name = name.Text.Trim(),
+                    Url = cleanUrl,
+                    Type = selectedType,
+                    Enabled = source.Enabled,
+                    SecondaryUrl = cleanSecondary,
+                    ApiKeyHeader = cleanHeader,
+                    HasApiKey = hasKey,
+                    ApiKey = apiKeyUpdate,
+                };
+            }
+            await _settingsStore.SetCoverSourcesAsync(sources);
+            BuildLyricsSettingsPage();
+        }
+        catch (Exception ex)
+        {
+            AppLogger.Error("SettingsLyrics.EditCoverSource.Save", $"Failed saving cover source {cleanUrl}", ex);
+        }
+    }
+
+    private static bool TryValidateCoverSourceUrl(
+        string? raw,
+        string? rawSecondary,
+        out string normalized,
+        out string normalizedSecondary,
+        out string error)
+    {
+        normalized = "";
+        normalizedSecondary = "";
+        error = "";
+        var trimmed = (raw ?? "").Trim().TrimEnd('/');
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            error = T("请输入封面源地址", "Please enter a cover source URL");
+            return false;
+        }
+        var probeA = System.Text.RegularExpressions.Regex.Replace(
+            trimmed, @"\{(?:title|artist|album|duration)\}", "sample",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var probeB = System.Text.RegularExpressions.Regex.Replace(
+            trimmed, @"\{(?:title|artist|album|duration)\}", "other",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!Uri.TryCreate(probeA, UriKind.Absolute, out var uriA) ||
+            !Uri.TryCreate(probeB, UriKind.Absolute, out var uriB) ||
+            uriA.Scheme != Uri.UriSchemeHttps)
+        {
+            error = T("封面源必须使用 https:// 公网地址", "Cover sources must use a public https:// URL");
+            return false;
+        }
+        if (!string.Equals(uriA.Scheme, uriB.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(uriA.Host, uriB.Host, StringComparison.OrdinalIgnoreCase) ||
+            uriA.Port != uriB.Port)
+        {
+            error = T("占位符不允许出现在协议、域名或端口中", "Placeholders are not allowed in URL scheme, host, or port");
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(uriA.Host) || !string.IsNullOrEmpty(uriA.UserInfo) || !string.IsNullOrEmpty(uriA.Fragment))
+        {
+            error = T("地址格式无效：请勿包含账号或 # 片段", "Invalid URL: omit credentials and fragments");
+            return false;
+        }
+        if (IsPrivateLyricHost(uriA.Host) || IsRestrictedCoverHost(uriA.Host))
+        {
+            error = T("封面源禁止使用本机、内网或保留域名，请填写公网 HTTPS 地址", "Private, loopback, or reserved local hosts are not allowed for cover sources");
+            return false;
+        }
+        var secTrimmed = (rawSecondary ?? "").Trim().TrimEnd('/');
+        if (!string.IsNullOrEmpty(secTrimmed))
+        {
+            if (!Uri.TryCreate(secTrimmed, UriKind.Absolute, out var secUri) ||
+                secUri.Scheme != Uri.UriSchemeHttps ||
+                string.IsNullOrWhiteSpace(secUri.Host) ||
+                !string.IsNullOrEmpty(secUri.UserInfo) ||
+                !string.IsNullOrEmpty(secUri.Fragment) ||
+                IsPrivateLyricHost(secUri.Host) ||
+                IsRestrictedCoverHost(secUri.Host))
+            {
+                error = T("二级图片基地址必须为有效的公网 HTTPS 地址", "Secondary base URL must be a valid public HTTPS URL");
+                return false;
+            }
+            normalizedSecondary = secTrimmed;
+        }
+        normalized = trimmed;
+        return true;
+    }
+
+    private static bool IsRestrictedCoverHost(string host)
+    {
+        var clean = (host ?? "").Trim().Trim('[', ']').ToLowerInvariant();
+        if (clean.Length == 0 ||
+            clean is "localhost" or "::1" or "::" ||
+            clean.EndsWith(".local", StringComparison.Ordinal) ||
+            clean.EndsWith(".localhost", StringComparison.Ordinal) ||
+            clean.EndsWith(".internal", StringComparison.Ordinal) ||
+            clean.EndsWith(".lan", StringComparison.Ordinal) ||
+            clean.EndsWith(".home", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        if (System.Net.IPAddress.TryParse(clean, out var ip))
+        {
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+            if (System.Net.IPAddress.IsLoopback(ip)) return true;
+            var b = ip.GetAddressBytes();
+            if (b.Length == 4)
+            {
+                return b[0] == 0 || b[0] == 10 || b[0] == 127 ||
+                       (b[0] == 169 && b[1] == 254) ||
+                       (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+                       (b[0] == 192 && b[1] == 168) ||
+                       (b[0] == 100 && b[1] >= 64 && b[1] <= 127) ||
+                       b[0] >= 224;
+            }
+            if (b.Length == 16)
+            {
+                return (b[0] & 0xFE) == 0xFC || (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) || b[0] == 0xFF;
+            }
+        }
+        return false;
     }
 
     private static bool TryValidateLyricSourceUrl(string? raw, out string normalized, out string error)
@@ -857,48 +1232,78 @@ public sealed partial class MainWindow
             error = T("请输入歌词源地址", "Please enter a lyric source URL");
             return false;
         }
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+        var probe = System.Text.RegularExpressions.Regex.Replace(
+            trimmed, @"\{(?:title|artist|album|duration)\}", "sample",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var probeOther = System.Text.RegularExpressions.Regex.Replace(
+            trimmed, @"\{(?:title|artist|album|duration)\}", "other",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var hasTemplate = !string.Equals(probe, trimmed, StringComparison.Ordinal);
+        if (!Uri.TryCreate(probe, UriKind.Absolute, out var uri) ||
+            !Uri.TryCreate(probeOther, UriKind.Absolute, out var uriOther) ||
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             error = T("歌词源地址必须以 http:// 或 https:// 开头", "URL must start with http:// or https://");
             return false;
         }
-        if (string.IsNullOrWhiteSpace(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) ||
-            !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+        if (!string.Equals(uri.Scheme, uriOther.Scheme, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(uri.Host, uriOther.Host, StringComparison.OrdinalIgnoreCase) ||
+            uri.Port != uriOther.Port)
         {
-            error = T("地址格式无效：请填写不含账号、查询参数或 # 片段的基础地址", "Invalid URL: omit credentials, query string, and fragments");
+            error = T("占位符不允许出现在协议、域名或端口中", "Placeholders are not allowed in URL scheme, host, or port");
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(uri.Host) || !string.IsNullOrEmpty(uri.UserInfo) ||
+            (!hasTemplate && !string.IsNullOrEmpty(uri.Query)) || !string.IsNullOrEmpty(uri.Fragment))
+        {
+            error = T("地址格式无效：请勿包含账号或 # 片段", "Invalid URL: omit credentials and fragments");
             return false;
         }
         if (uri.Scheme == Uri.UriSchemeHttp && !IsPrivateLyricHost(uri.Host))
         {
-            error = T("公网歌词源必须使用 HTTPS 地址（仅局域网或本机地址允许 HTTP）", "Public lyric sources require HTTPS (HTTP is only allowed for local/LAN hosts)");
+            error = T("公网歌词源必须使用 HTTPS 地址（仅本机或私网字面量 IP 允许 HTTP）", "Public lyric sources require HTTPS (HTTP is only allowed for localhost or literal private LAN IPs)");
             return false;
         }
         normalized = trimmed;
         return true;
     }
 
-    private static bool IsPrivateLyricHost(string host)
+    internal static bool IsPrivateLyricHost(string host)
     {
-        var clean = host.Trim().Trim('[', ']').ToLowerInvariant();
-        if (clean is "localhost" or "::1" || clean.EndsWith(".local", StringComparison.Ordinal)) return true;
-        if (System.Net.IPAddress.TryParse(clean, out var ip))
+        var raw = (host ?? "").Trim();
+        if (raw.Length == 0 || raw.Contains('@')) return false;
+        foreach (var ch in raw)
         {
-            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
-            if (System.Net.IPAddress.IsLoopback(ip)) return true;
-            var b = ip.GetAddressBytes();
-            if (b.Length == 4)
-            {
-                return b[0] == 10 ||
-                       (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
-                       (b[0] == 192 && b[1] == 168);
-            }
-            if (b.Length == 16)
-            {
-                return (b[0] & 0xFE) == 0xFC;
-            }
+            if (char.IsControl(ch) || char.IsWhiteSpace(ch)) return false;
         }
-        return false;
+        var normalized = raw.ToLowerInvariant().Trim('[', ']');
+        if (normalized is "localhost" or "::1") return true;
+        if (normalized.Contains(':')) return false;
+        var parts = normalized.Split('.');
+        if (parts.Length != 4) return false;
+        Span<int> octets = stackalloc int[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var part = parts[i];
+            if (part.Length is 0 or > 3) return false;
+            if (part.Length > 1 && part[0] == '0') return false;
+            for (var j = 0; j < part.Length; j++)
+            {
+                if (part[j] < '0' || part[j] > '9') return false;
+            }
+            if (!int.TryParse(part, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var val) ||
+                val < 0 || val > 255)
+            {
+                return false;
+            }
+            octets[i] = val;
+        }
+        var a = octets[0];
+        var b = octets[1];
+        return a == 127 ||
+               a == 10 ||
+               (a == 192 && b == 168) ||
+               (a == 172 && b >= 16 && b <= 31);
     }
 
     private static Color Rgb(int rgb) => Color.FromArgb(255,

@@ -1,9 +1,12 @@
 package aurora.core.network
 
+import aurora.core.i18n.*
+import aurora.core.logging.DiagLogger
+import aurora.features.library.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -13,19 +16,18 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.w3c.dom.Element
-import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.net.URI
 import java.net.URLEncoder
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
+import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -33,9 +35,6 @@ import java.time.format.DateTimeFormatter
 import java.util.HexFormat
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
-import aurora.core.i18n.*
-import aurora.features.library.*
-import aurora.features.playback.*
 
 @Serializable
 enum class RadioCategory { SLEEP, EMOTION, PHILOSOPHY, HISTORY, STORY, SCIENCE, MUSIC, NEWS }
@@ -92,44 +91,6 @@ private val categorySpecs = mapOf(
     ),
 )
 
-/** Verified, free, no-key, high-uptime HTTPS public live streams (SomaFM) as reliable category supplements. */
-private val curatedPublicStations: Map<RadioCategory, List<RadioStation>> = mapOf(
-    RadioCategory.SLEEP to listOf(
-        RadioStation("somafm-dronezone", "SomaFM · Drone Zone", "https://ice1.somafm.com/dronezone-128-mp3", "https://somafm.com/img3/dronezone-400.jpg", "Ambient · Sleep", "https://somafm.com/dronezone/", "english", "MP3", 128),
-        RadioStation("somafm-deepspaceone", "SomaFM · Deep Space One", "https://ice1.somafm.com/deepspaceone-128-mp3", "https://somafm.com/img3/deepspaceone-400.jpg", "Deep Ambient · Relax", "https://somafm.com/deepspaceone/", "english", "MP3", 128),
-        RadioStation("somafm-spacestation", "SomaFM · Space Station Soma", "https://ice1.somafm.com/spacestation-128-mp3", "https://somafm.com/img3/spacestation-400.jpg", "Space · Chill", "https://somafm.com/spacestation/", "english", "MP3", 128),
-    ),
-    RadioCategory.EMOTION to listOf(
-        RadioStation("somafm-groovesalad", "SomaFM · Groove Salad", "https://ice1.somafm.com/groovesalad-128-mp3", "https://somafm.com/img3/groovesalad-400.jpg", "Chillout · Downtempo", "https://somafm.com/groovesalad/", "english", "MP3", 128),
-        RadioStation("somafm-lush", "SomaFM · Lush", "https://ice1.somafm.com/lush-128-mp3", "https://somafm.com/img3/lush-400.jpg", "Dreamy · Vocals", "https://somafm.com/lush/", "english", "MP3", 128),
-        RadioStation("somafm-fluid", "SomaFM · Fluid", "https://ice1.somafm.com/fluid-128-mp3", "https://somafm.com/img3/fluid-400.jpg", "Instrumental · Lo-fi", "https://somafm.com/fluid/", "english", "MP3", 128),
-    ),
-    RadioCategory.PHILOSOPHY to listOf(
-        RadioStation("somafm-vaporwaves", "SomaFM · Vaporwaves", "https://ice1.somafm.com/vaporwaves-128-mp3", "https://somafm.com/img3/vaporwaves-400.jpg", "Reflective · Synth", "https://somafm.com/vaporwaves/", "english", "MP3", 128),
-        RadioStation("somafm-synphaera", "SomaFM · Synphaera Radio", "https://ice1.somafm.com/synphaera-128-mp3", "https://somafm.com/img3/synphaera-400.jpg", "Electronic · Contemplative", "https://somafm.com/synphaera/", "english", "MP3", 128),
-    ),
-    RadioCategory.HISTORY to listOf(
-        RadioStation("somafm-folkfwd", "SomaFM · Folk Forward", "https://ice1.somafm.com/folkfwd-128-mp3", "https://somafm.com/img3/folkfwd-400.jpg", "Folk · Culture", "https://somafm.com/folkfwd/", "english", "MP3", 128),
-        RadioStation("somafm-thistle", "SomaFM · ThistleRadio", "https://ice1.somafm.com/thistle-128-mp3", "https://somafm.com/img3/thistle-400.jpg", "Celtic · Heritage", "https://somafm.com/thistle/", "english", "MP3", 128),
-    ),
-    RadioCategory.STORY to listOf(
-        RadioStation("somafm-secretagent", "SomaFM · Secret Agent", "https://ice1.somafm.com/secretagent-128-mp3", "https://somafm.com/img3/secretagent-400.jpg", "Soundtrack · Lounge", "https://somafm.com/secretagent/", "english", "MP3", 128),
-        RadioStation("somafm-suburbsofgoa", "SomaFM · Suburbs of Goa", "https://ice1.somafm.com/suburbsofgoa-128-mp3", "https://somafm.com/img3/suburbsofgoa-400.jpg", "World · Beats", "https://somafm.com/suburbsofgoa/", "english", "MP3", 128),
-    ),
-    RadioCategory.SCIENCE to listOf(
-        RadioStation("somafm-missioncontrol", "SomaFM · Mission Control", "https://ice1.somafm.com/missioncontrol-128-mp3", "https://somafm.com/img3/missioncontrol-400.jpg", "NASA · Space Ambient", "https://somafm.com/missioncontrol/", "english", "MP3", 128),
-        RadioStation("somafm-defcon", "SomaFM · DEF CON Radio", "https://ice1.somafm.com/defcon-128-mp3", "https://somafm.com/img3/defcon-400.jpg", "Tech · Electronic", "https://somafm.com/defcon/", "english", "MP3", 128),
-    ),
-    RadioCategory.MUSIC to listOf(
-        RadioStation("somafm-sonicuniverse", "SomaFM · Sonic Universe", "https://ice1.somafm.com/sonicuniverse-128-mp3", "https://somafm.com/img3/sonicuniverse-400.jpg", "Jazz · Live Groove", "https://somafm.com/sonicuniverse/", "english", "MP3", 128),
-        RadioStation("somafm-indiepop", "SomaFM · Indie Pop Rocks!", "https://ice1.somafm.com/indiepop-128-mp3", "https://somafm.com/img3/indiepop-400.jpg", "Indie · Live", "https://somafm.com/indiepop/", "english", "MP3", 128),
-        RadioStation("somafm-covers", "SomaFM · Covers", "https://ice1.somafm.com/covers-128-mp3", "https://somafm.com/img3/covers-400.jpg", "Acoustic · Covers", "https://somafm.com/covers/", "english", "MP3", 128),
-    ),
-    RadioCategory.NEWS to listOf(
-        RadioStation("somafm-sf1033", "SomaFM · SF 10-33", "https://ice1.somafm.com/sf1033-128-mp3", "https://somafm.com/img3/sf1033-400.jpg", "Scanner · Ambient", "https://somafm.com/sf1033/", "english", "MP3", 128),
-    ),
-)
-
 internal fun RadioCategory.radioTags(): List<String> = categorySpecs.getValue(this).radioTags
 internal fun RadioCategory.radioNames(): List<String> = categorySpecs.getValue(this).radioNames
 internal fun RadioCategory.appleTerms(): List<String> = categorySpecs.getValue(this).appleTerms
@@ -145,6 +106,8 @@ data class RadioStation(
     val language: String = "",
     val codec: String = "",
     val bitrate: Int = 0,
+    val country: String = "",
+    val sourceId: String = "",
 ) {
     fun toTrack() = Track(
         id = "radio-browser:$id", title = name, artist = tags, album = homepage,
@@ -195,7 +158,6 @@ internal object DiscoveryCache {
     @Serializable
     private data class Entry(val at: Long, val body: String)
 
-    // Bounded in-memory layer: long sessions with many searches must not retain every body.
     private val memory = object : LinkedHashMap<String, Entry>(16, 0.75f, true) {}
     private val inFlight = HashMap<String, CompletableDeferred<String?>>()
     private val mutex = Mutex()
@@ -224,22 +186,31 @@ internal object DiscoveryCache {
                 if (System.currentTimeMillis() - cached.at <= ttl) return@withContext cached.body
                 memory.remove(key)
             }
-            runCatching {
+            try {
                 val path = file(key)
-                if (!Files.isRegularFile(path)) return@runCatching null
+                if (!Files.isRegularFile(path)) return@withContext null
                 val entry = discoveryJson.decodeFromString<Entry>(Files.readString(path))
-                if (System.currentTimeMillis() - entry.at > ttl) return@runCatching null
+                if (System.currentTimeMillis() - entry.at > ttl) return@withContext null
                 remember(key, entry)
                 entry.body
-            }.getOrNull()
+            } catch (e: Exception) {
+                DiagLogger.warnThrottled("discovery-cache-read", "DiscoveryCache", "Cache read failed: ${e.javaClass.simpleName}")
+                null
+            }
         }
     }
 
     private suspend fun stale(key: String): String? = mutex.withLock {
         withContext(Dispatchers.IO) {
             memory[key]?.body?.let { return@withContext it }
-            runCatching { Files.readString(file(key)).let { discoveryJson.decodeFromString<Entry>(it).body } }
-                .getOrNull()
+            try {
+                val path = file(key)
+                if (!Files.isRegularFile(path)) null
+                else discoveryJson.decodeFromString<Entry>(Files.readString(path)).body
+            } catch (e: Exception) {
+                DiagLogger.warnThrottled("discovery-cache-stale", "DiscoveryCache", "Stale cache read failed: ${e.javaClass.simpleName}")
+                null
+            }
         }
     }
 
@@ -260,19 +231,32 @@ internal object DiscoveryCache {
         }
         if (!owner) return deferred.await()
         return try {
-            val fresh = runCatching { fetch() }.getOrNull()
+            val fresh = try {
+                fetch()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                DiagLogger.warnThrottled("discovery-fetch", "DiscoveryCache", "Fetch failed: ${e.javaClass.simpleName}")
+                null
+            }
             val result = if (fresh != null) {
                 mutex.withLock {
                     withContext(Dispatchers.IO) {
-                        runCatching {
+                        try {
                             Files.createDirectories(root)
-                            val temp = Files.createTempFile(root, "cache", ".part")
+                            val temp = Files.createTempFile(root, "cache", ".tmp")
                             try {
                                 Files.writeString(temp, discoveryJson.encodeToString(Entry(System.currentTimeMillis(), fresh)))
-                                Files.move(temp, file(key), StandardCopyOption.REPLACE_EXISTING)
+                                try {
+                                    Files.move(temp, file(key), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                                    Files.move(temp, file(key), StandardCopyOption.REPLACE_EXISTING)
+                                }
                             } finally {
                                 Files.deleteIfExists(temp)
                             }
+                        } catch (e: Exception) {
+                            DiagLogger.warnThrottled("discovery-cache-write", "DiscoveryCache", "Cache write failed: ${e.javaClass.simpleName}")
                         }
                     }
                     remember(key, Entry(System.currentTimeMillis(), fresh))
@@ -294,72 +278,56 @@ internal object DiscoveryCache {
     suspend fun clear() = mutex.withLock {
         memory.clear()
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 if (Files.isDirectory(root)) Files.list(root).use { stream -> stream.forEach { Files.deleteIfExists(it) } }
+            } catch (e: Exception) {
+                DiagLogger.warn("DiscoveryCache", "Cache clear failed: ${e.javaClass.simpleName}")
             }
         }
     }
 }
 
-private val discoveryHttp get() = sharedHttpNoRedirect
-
-private fun validHttp(value: String): String? = runCatching {
-    val uri = URI(value.trim())
-    require(uri.scheme == "http" || uri.scheme == "https")
-    require(!uri.host.isNullOrBlank() && uri.userInfo == null)
-    uri.toASCIIString()
+private fun validPublicHttps(value: String): String? = runCatching {
+    HttpClients.validatePublicHttpsUrl(value.trim(), resolveDns = false).toString()
 }.getOrNull()
 
-private suspend fun getText(url: String, maxBytes: Int, headers: Map<String, String> = emptyMap()): String? =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val request = HttpRequest.newBuilder(publicContent(URI(url))).timeout(Duration.ofSeconds(12))
-                .header("User-Agent", "AuroraMusic/0.4 (Windows discovery)")
-                .apply { headers.forEach { (k, v) -> header(k, v) } }
-                .GET().build()
-            val response = discoveryHttp.send(request, limitedBytes(maxBytes))
-            if (response.statusCode() !in 200..299) return@runCatching null
-            val bytes = response.body()
-            if (bytes.size > maxBytes) return@runCatching null
-            val type = response.headers().firstValue("content-type").orElse("")
+private suspend fun getExternalText(
+    url: String,
+    maxBytes: Int,
+    headers: Map<String, String> = emptyMap(),
+    client: OkHttpClient = HttpClients.externalPublicClient(12L),
+): String? = withContext(Dispatchers.IO) {
+    try {
+        val validated = HttpClients.validatePublicHttpsUrl(url, resolveDns = false)
+        val reqBuilder = Request.Builder()
+            .url(validated)
+            .header("User-Agent", "AuroraMusic/1.0 (Windows Radio)")
+            .get()
+        headers.forEach { (k, v) ->
+            if (k.lowercase() !in HttpClients.SENSITIVE_HEADERS) {
+                reqBuilder.header(k, v)
+            }
+        }
+        client.newCall(reqBuilder.build()).execute().use { response ->
+            if (response.code !in 200..299) return@withContext null
+            val bytes = HttpClients.readBoundedBytes(response, maxBytes)
+            val ct = response.header("Content-Type").orEmpty()
             val charset = Regex("""charset=([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
-                .find(type)?.groupValues?.get(1)?.let { runCatching { charset(it) }.getOrNull() } ?: Charsets.UTF_8
+                .find(ct)?.groupValues?.get(1)?.let { runCatching { charset(it) }.getOrNull() } ?: Charsets.UTF_8
             String(bytes, charset)
-        }.getOrNull()
+        }
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (e: Exception) {
+        DiagLogger.warnThrottled("discovery-http", "Discovery", "External fetch failed: ${e.javaClass.simpleName}")
+        null
     }
+}
 
 private fun enc(value: String) = URLEncoder.encode(value, Charsets.UTF_8)
 
-internal fun parseRadioStations(body: String): List<RadioStation> {
-    val array = runCatching { discoveryJson.parseToJsonElement(body).jsonArray }.getOrNull() ?: return emptyList()
-    return array.mapNotNull { element ->
-        val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
-        fun text(key: String) = runCatching { obj[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
-        // Filter out streams that failed the last health check.
-        if (text("lastcheckok") == "0") return@mapNotNull null
-        val url = validHttp(text("url_resolved").ifBlank { text("url") }) ?: return@mapNotNull null
-        val name = text("name").trim().ifBlank { return@mapNotNull null }
-        val codec = text("codec").trim().uppercase()
-        if (codec.isNotEmpty() && codec !in setOf("MP3", "AAC", "AAC+", "OGG", "OPUS", "FLAC", "M3U8", "UNKNOWN")) {
-            return@mapNotNull null
-        }
-        val cleanTags = text("tags").split(',').map { it.trim() }.filter { it.isNotEmpty() }.take(3).joinToString(" · ")
-        RadioStation(
-            id = text("stationuuid").ifBlank { url },
-            name = name,
-            url = url,
-            artworkUrl = validHttp(text("favicon")).orEmpty(),
-            tags = cleanTags,
-            homepage = validHttp(text("homepage")).orEmpty(),
-            language = text("language"),
-            codec = codec,
-            bitrate = text("bitrate").toIntOrNull() ?: 0,
-        )
-    }.distinctBy { it.id }.distinctBy { it.url.lowercase() }
-        .sortedWith(compareByDescending<RadioStation> { it.url.startsWith("https://", ignoreCase = true) }
-            .thenByDescending { it.artworkUrl.isNotEmpty() }
-            .thenByDescending { it.bitrate })
-}
+internal fun parseRadioStations(body: String, sourceId: String = "", allowPrivateLan: Boolean = false): List<RadioStation> =
+    RadioJsonAdapter.parseStations(body, sourceId = sourceId, allowPrivateLan = allowPrivateLan)
 
 internal fun parseAppleShows(body: String, category: RadioCategory): List<PodcastShow> {
     val array = runCatching {
@@ -369,14 +337,14 @@ internal fun parseAppleShows(body: String, category: RadioCategory): List<Podcas
         val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
         fun text(key: String) = runCatching { obj[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
         if (runCatching { obj["wrapperType"]?.jsonPrimitive?.content }.getOrNull() != "track") return@mapNotNull null
-        val feed = validHttp(text("feedUrl")) ?: return@mapNotNull null
+        val feed = validPublicHttps(text("feedUrl")) ?: return@mapNotNull null
         val id = text("collectionId").ifBlank { feed }
         val title = text("collectionName").trim().ifBlank { return@mapNotNull null }
         PodcastShow(
             id = id,
             title = title,
             author = text("artistName"),
-            artworkUrl = validHttp(text("artworkUrl600").ifBlank { text("artworkUrl100") }).orEmpty(),
+            artworkUrl = validPublicHttps(text("artworkUrl600").ifBlank { text("artworkUrl100") }).orEmpty(),
             feedUrl = feed,
             genre = text("primaryGenreName"),
             episodeCount = text("trackCount").toIntOrNull() ?: 0,
@@ -393,7 +361,7 @@ internal fun parseAppleEpisodes(body: String, show: PodcastShow): List<PodcastEp
         val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
         if (runCatching { obj["wrapperType"]?.jsonPrimitive?.content }.getOrNull() != "podcastEpisode") return@mapNotNull null
         fun text(key: String) = runCatching { obj[key]?.jsonPrimitive?.content }.getOrNull().orEmpty()
-        val audio = validHttp(text("episodeUrl")) ?: return@mapNotNull null
+        val audio = validPublicHttps(text("episodeUrl")) ?: return@mapNotNull null
         val title = text("trackName").trim().ifBlank { return@mapNotNull null }
         val date = parseIsoInstant(text("releaseDate"))
         PodcastEpisode(
@@ -402,7 +370,7 @@ internal fun parseAppleEpisodes(body: String, show: PodcastShow): List<PodcastEp
             title = title,
             description = plainText(text("description")),
             audioUrl = audio,
-            artworkUrl = validHttp(text("artworkUrl600").ifBlank { text("artworkUrl100") }).orEmpty(),
+            artworkUrl = validPublicHttps(text("artworkUrl600").ifBlank { text("artworkUrl100") }).orEmpty(),
             publishedAt = date,
             durationMs = text("trackTimeMillis").toLongOrNull() ?: 0,
         )
@@ -482,14 +450,14 @@ internal fun parseRssFeed(body: String, category: RadioCategory = RadioCategory.
         title = title,
         author = firstText(ch, "itunes:author").ifBlank { firstText(ch, "author") },
         description = plainText(firstText(ch, "description")),
-        artworkUrl = validHttp(image).orEmpty(),
+        artworkUrl = validPublicHttps(image).orEmpty(),
         feedUrl = "",
         genre = firstText(ch, "category"),
         category = category.name,
     )
     val episodes = directChildren(ch, "item").mapNotNull { item ->
         val enclosure = directChildren(item, "enclosure").firstOrNull()
-        val audio = validHttp(enclosure?.getAttribute("url").orEmpty()) ?: return@mapNotNull null
+        val audio = validPublicHttps(enclosure?.getAttribute("url").orEmpty()) ?: return@mapNotNull null
         val itemTitle = firstText(item, "title").ifBlank { return@mapNotNull null }
         val itemImage = directChildren(item, "itunes:image").firstOrNull()?.getAttribute("href").orEmpty()
         PodcastEpisode(
@@ -498,7 +466,7 @@ internal fun parseRssFeed(body: String, category: RadioCategory = RadioCategory.
             title = itemTitle,
             description = plainText(firstText(item, "description")),
             audioUrl = audio,
-            artworkUrl = validHttp(itemImage).orEmpty().ifBlank { show.artworkUrl },
+            artworkUrl = validPublicHttps(itemImage).orEmpty().ifBlank { show.artworkUrl },
             publishedAt = parseDate(firstText(item, "pubDate")),
             durationMs = parseDuration(firstText(item, "itunes:duration")),
         )
@@ -506,126 +474,174 @@ internal fun parseRssFeed(body: String, category: RadioCategory = RadioCategory.
     return RssFeed(show.copy(episodeCount = episodes.size), episodes)
 }
 
-private const val DEFAULT_RADIO_BASE = "https://de1.api.radio-browser.info"
-private var radioBaseCache: String? = null
-private suspend fun radioBase(): String {
-    radioBaseCache?.let { return it }
-    val body = getText("https://all.api.radio-browser.info/json/servers", 256 * 1024)
-    val list = body?.let { runCatching { discoveryJson.parseToJsonElement(it).jsonArray }.getOrNull() }.orEmpty()
-    val name = list.mapNotNull {
-        runCatching { it.jsonObject["name"]?.jsonPrimitive?.content }.getOrNull()
-    }.firstOrNull()
-    val base = name?.let { "https://$it" } ?: DEFAULT_RADIO_BASE
-    radioBaseCache = base
-    return base
-}
-
+/**
+ * Zero-builtin internet radio & user RSS discovery engine.
+ *
+ * Security & neutrality invariants:
+ * - Zero built-in third-party radio directory URLs, zero built-in curated SomaFM stations,
+ *   zero built-in Apple iTunes podcast URLs.
+ * - Queries ONLY user-configured [RadioSource] entries via [HttpClients.externalPublicClient]
+ *   (strict public HTTPS + SafePublicDns + unauthenticated).
+ */
 internal object DiscoverApi {
-    private suspend fun queryRadioBrowser(base: String, cacheKey: String, params: Map<String, String>): List<RadioStation> {
-        fun buildUrl(actualBase: String) = "$actualBase/json/stations/search?" +
-            params.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }
-        val body = DiscoveryCache.cached(cacheKey, 6 * 60 * 60 * 1000L) {
-            getText(buildUrl(base), 4 * 1024 * 1024)
-        }
-        var result = parseRadioStations(body.orEmpty())
-        if (body == null && base != DEFAULT_RADIO_BASE) {
-            val fallback = DiscoveryCache.cached("fb:$cacheKey", 6 * 60 * 60 * 1000L) {
-                getText(buildUrl(DEFAULT_RADIO_BASE), 4 * 1024 * 1024)
-            }
-            result = parseRadioStations(fallback.orEmpty())
-        }
-        return result
+    private const val MAX_PLAYLIST_BYTES = 4 * 1024 * 1024
+
+    /** Queries a user-configured Radio Browser compatible API URL. */
+    private suspend fun queryRadioBrowserApi(
+        source: RadioSource,
+        cacheKey: String,
+        params: Map<String, String>,
+        client: OkHttpClient = HttpClients.externalPublicClient(12L),
+    ): List<RadioStation> {
+        val base = runCatching { HttpClients.validatePublicHttpsUrl(source.url, resolveDns = false).toString().trimEnd('/') }
+            .getOrNull() ?: return emptyList()
+        val searchEndpoint = if (base.contains("/json/stations")) base else "$base/json/stations/search"
+        val sep = if ('?' in searchEndpoint) '&' else '?'
+        val url = searchEndpoint + sep + params.entries.joinToString("&") { "${it.key}=${enc(it.value)}" }
+        val body = DiscoveryCache.cached(cacheKey, 2 * 60 * 60 * 1000L) {
+            getExternalText(url, MAX_PLAYLIST_BYTES, client = client)
+        } ?: return emptyList()
+        return RadioJsonAdapter.parseStations(body, sourceId = source.id, allowPrivateLan = false)
     }
 
-    suspend fun stations(category: RadioCategory, query: String = "", offset: Int = 0, limit: Int = 24): List<RadioStation> {
-        val base = radioBase()
-        val spec = categorySpecs.getValue(category)
+    /** Imports stations from a user-supplied remote URL (`.m3u`/`.m3u8`/`.pls`/JSON/Radio Browser). */
+    suspend fun fetchFromSource(
+        source: RadioSource,
+        query: String = "",
+        category: RadioCategory? = null,
+        offset: Int = 0,
+        limit: Int = 40,
+        client: OkHttpClient = HttpClients.externalPublicClient(12L),
+    ): List<RadioStation> {
+        if (!source.enabled) return emptyList()
+        val cleanUrl = HttpClients.validatePublicHttpsUrl(source.url, resolveDns = false).toString()
+        return when (source.type) {
+            RadioSourceType.CUSTOM_STATION -> {
+                val safeStream = RadioUrlSanitizer.sanitizeStreamUrl(cleanUrl, allowPrivateLan = false)
+                if (safeStream.isEmpty()) emptyList()
+                else listOf(
+                    RadioStation(
+                        id = RadioUrlSanitizer.stableStationId(source.id, safeStream, source.name),
+                        name = source.name.ifBlank { "Radio Station" },
+                        url = safeStream,
+                        codec = RadioUrlSanitizer.inferCodecFromUrl(safeStream),
+                        sourceId = source.id,
+                    ),
+                )
+            }
+            RadioSourceType.RADIO_BROWSER_API -> {
+                val params = linkedMapOf(
+                    "hidebroken" to "true",
+                    "lastcheckok" to "1",
+                    "order" to "votes",
+                    "reverse" to "true",
+                    "limit" to limit.toString(),
+                    "offset" to offset.toString(),
+                )
+                if (query.isNotBlank()) {
+                    params["name"] = query
+                } else if (category != null) {
+                    categorySpecs[category]?.radioTags?.firstOrNull()?.let { params["tag"] = it }
+                }
+                val key = "radio-src:${source.id}:${category?.name.orEmpty()}:${query.lowercase()}:$offset:$limit"
+                queryRadioBrowserApi(source, key, params, client)
+            }
+            RadioSourceType.JSON_LIST, RadioSourceType.M3U_PLAYLIST, RadioSourceType.PLS_PLAYLIST -> {
+                val body = DiscoveryCache.cached("radio-list:${source.id}:${cleanUrl.lowercase()}", 60 * 60 * 1000L) {
+                    getExternalText(cleanUrl, MAX_PLAYLIST_BYTES, client = client)
+                } ?: return emptyList()
+                val parsed = RadioSourceAdapterRegistry.parseAuto(
+                    rawContent = body,
+                    sourceId = source.id,
+                    hintName = cleanUrl.substringBefore('?'),
+                    allowPrivateLan = false,
+                )
+                if (query.isBlank()) parsed.take(limit)
+                else parsed.filter {
+                    it.name.contains(query, ignoreCase = true) ||
+                        it.tags.contains(query, ignoreCase = true) ||
+                        it.country.contains(query, ignoreCase = true)
+                }.take(limit)
+            }
+        }
+    }
+
+    /** Imports stations from a local `.m3u` / `.m3u8` / `.pls` / `.json` file on disk. */
+    suspend fun importLocalFile(file: File, sourceId: String = "local-file"): List<RadioStation> =
+        withContext(Dispatchers.IO) {
+            require(file.isFile) { tr("找不到电台列表文件", "Radio playlist file not found") }
+            require(file.length() <= MAX_PLAYLIST_BYTES.toLong()) {
+                tr("电台列表文件超过 4 MiB 上限", "Radio playlist file exceeds 4 MiB limit")
+            }
+            val content = file.readText(StandardCharsets.UTF_8)
+            RadioSourceAdapterRegistry.parseAuto(
+                rawContent = content,
+                sourceId = sourceId,
+                hintName = file.name,
+                allowPrivateLan = false,
+            )
+        }
+
+    /** Queries ONLY user-configured radio sources (0 built-in third-party URLs). */
+    suspend fun stations(
+        category: RadioCategory,
+        query: String = "",
+        offset: Int = 0,
+        limit: Int = 24,
+        sources: List<RadioSource> = emptyList(),
+        client: OkHttpClient = HttpClients.externalPublicClient(12L),
+    ): List<RadioStation> {
+        val enabled = sources.filter { it.enabled }.sortedBy { it.priority }
+        if (enabled.isEmpty()) return emptyList()
         val merged = mutableListOf<RadioStation>()
         val seenUrls = HashSet<String>()
-        fun append(items: List<RadioStation>) {
+        for (src in enabled) {
+            if (merged.size >= limit) break
+            val items = try {
+                fetchFromSource(src, query = query, category = category, offset = offset, limit = limit, client = client)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (e: Exception) {
+                DiagLogger.warn("DiscoverApi", "Radio source ${src.name} failed: ${e.javaClass.simpleName}")
+                emptyList()
+            }
             for (item in items) {
-                if (seenUrls.add(item.url.lowercase())) merged += item
+                if (seenUrls.add(item.url.lowercase())) {
+                    merged += item
+                    if (merged.size >= limit) break
+                }
             }
         }
-
-        if (query.isNotBlank()) {
-            // Search globally (online-verified, ordered by clickcount) + Chinese stations first.
-            append(queryRadioBrowser(base, "radio:q:cn:${query.lowercase()}:$offset:$limit", linkedMapOf(
-                "name" to query, "countrycode" to "CN", "hidebroken" to "true", "lastcheckok" to "1",
-                "order" to "clickcount", "reverse" to "true", "limit" to limit.toString(), "offset" to offset.toString(),
-            )))
-            if (merged.size < limit) {
-                append(queryRadioBrowser(base, "radio:q:global:${query.lowercase()}:$offset:$limit", linkedMapOf(
-                    "name" to query, "hidebroken" to "true", "lastcheckok" to "1",
-                    "order" to "votes", "reverse" to "true", "limit" to limit.toString(), "offset" to offset.toString(),
-                )))
-            }
-            return merged.take(limit)
-        }
-
-        // 1. Chinese stations matching category tag or name.
-        spec.radioTags.firstOrNull()?.let { primaryTag ->
-            append(queryRadioBrowser(base, "radio:cn:${category.name}:$primaryTag:$offset", linkedMapOf(
-                "countrycode" to "CN", "tag" to primaryTag, "hidebroken" to "true", "lastcheckok" to "1",
-                "order" to "clickcount", "reverse" to "true", "limit" to "12", "offset" to offset.toString(),
-            )))
-        }
-        if (merged.size < 4) {
-            spec.radioNames.firstOrNull()?.let { cnName ->
-                append(queryRadioBrowser(base, "radio:cnname:${category.name}:$cnName:$offset", linkedMapOf(
-                    "countrycode" to "CN", "name" to cnName, "hidebroken" to "true", "lastcheckok" to "1",
-                    "order" to "clickcount", "reverse" to "true", "limit" to "10", "offset" to offset.toString(),
-                )))
-            }
-        }
-
-        // 2. Global high-vote online HTTPS stations across category tags so every category is rich and playable.
-        for (tag in spec.radioTags.take(2)) {
-            if (merged.size >= 15) break
-            append(queryRadioBrowser(base, "radio:global:${category.name}:$tag:$offset", linkedMapOf(
-                "tag" to tag, "hidebroken" to "true", "lastcheckok" to "1",
-                "order" to "votes", "reverse" to "true", "limit" to "18", "offset" to offset.toString(),
-            )))
-        }
-
-        // 3. Curated SomaFM high-uptime HTTPS streams as reliable supplement/fallback.
-        append(curatedPublicStations[category].orEmpty())
         return merged.distinctBy { it.id }.take(limit)
     }
 
-    suspend fun podcasts(category: RadioCategory, query: String = "", limit: Int = 30): List<PodcastShow> {
-        suspend fun fetchTerm(term: String, max: Int): List<PodcastShow> {
-            val url = "https://itunes.apple.com/search?" + listOf(
-                "term" to term, "country" to "cn", "media" to "podcast", "entity" to "podcast",
-                "limit" to max.toString(),
-            ).joinToString("&") { "${it.first}=${enc(it.second)}" }
-            val body = DiscoveryCache.cached("apple:${category.name}:${term.lowercase()}:$max", 12 * 60 * 60 * 1000L) {
-                appleText(url)
+    /** Tests connectivity & parses sample stations for one user-configured [RadioSource]. */
+    suspend fun testRadioSource(
+        source: RadioSource,
+        client: OkHttpClient = HttpClients.externalPublicClient(10L),
+    ): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = HttpClients.validatePublicHttpsUrl(source.url, resolveDns = false).toString()
+            val list = fetchFromSource(source.copy(url = cleanUrl, enabled = true), limit = 10, client = client)
+            if (list.isEmpty()) {
+                false to tr("连接成功但未解析到有效电台流", "Connected, but no valid radio stations were parsed")
+            } else {
+                true to tf("连接成功，解析到 %d 个电台", "Connected; parsed %d stations", list.size)
             }
-            return parseAppleShows(body.orEmpty(), category)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (e: Exception) {
+            false to (tr("连接失败：", "Connection failed: ") + DiagLogger.redact(e.message ?: e.javaClass.simpleName))
         }
-        if (query.isNotBlank()) return fetchTerm(query, limit)
-        val terms = categorySpecs.getValue(category).appleTerms
-        val primary = fetchTerm(terms.first(), limit)
-        if (primary.size >= 12 || terms.size < 2) return primary
-        val secondary = fetchTerm(terms[1], limit)
-        return (primary + secondary).distinctBy { it.id }.take(limit)
     }
 
-    suspend fun episodes(show: PodcastShow, limit: Int = 50): List<PodcastEpisode> {
-        val numeric = show.id.filter(Char::isDigit)
-        if (numeric.isNotBlank()) {
-            val url = "https://itunes.apple.com/lookup?" + listOf(
-                "id" to numeric, "country" to "cn", "entity" to "podcastEpisode", "limit" to limit.toString(),
-            ).joinToString("&") { "${it.first}=${enc(it.second)}" }
-            val body = DiscoveryCache.cached("apple:eps:${show.id}:$limit", 2 * 60 * 60 * 1000L) {
-                appleText(url)
-            }
-            val found = parseAppleEpisodes(body.orEmpty(), show)
-            if (found.isNotEmpty()) return found
-        }
-        return rssEpisodes(show, limit)
-    }
+    /** Zero built-in third-party podcast directory URLs; returns empty unless user subscribes via RSS. */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun podcasts(category: RadioCategory, query: String = "", limit: Int = 30): List<PodcastShow> = emptyList()
+
+    /** Fetches episodes strictly from the user's subscribed RSS feed URL. */
+    suspend fun episodes(show: PodcastShow, limit: Int = 50): List<PodcastEpisode> =
+        rssEpisodes(show, limit)
 
     suspend fun details(show: PodcastShow): PodcastShow {
         if (show.feedUrl.isBlank()) return show
@@ -639,24 +655,15 @@ internal object DiscoverApi {
 
     private suspend fun rssFeed(show: PodcastShow): RssFeed? {
         if (show.feedUrl.isBlank()) return null
-        val body = DiscoveryCache.cached("rss:${show.feedUrl}", 2 * 60 * 60 * 1000L) {
-            getText(show.feedUrl, 12 * 1024 * 1024, mapOf("Accept" to "application/rss+xml, application/xml;q=0.9, */*;q=0.8"))
+        val safeUrl = validPublicHttps(show.feedUrl) ?: return null
+        val body = DiscoveryCache.cached("rss:$safeUrl", 2 * 60 * 60 * 1000L) {
+            getExternalText(safeUrl, 12 * 1024 * 1024, mapOf("Accept" to "application/rss+xml, application/xml;q=0.9, */*;q=0.8"))
         } ?: return null
         val category = runCatching { RadioCategory.valueOf(show.category) }.getOrDefault(RadioCategory.STORY)
         val parsed = withContext(Dispatchers.IO) { parseRssFeed(body, category) } ?: return null
-        return parsed.copy(show = parsed.show.copy(id = show.id, feedUrl = show.feedUrl))
+        return parsed.copy(show = parsed.show.copy(id = show.id, feedUrl = safeUrl))
     }
 
     private suspend fun rssEpisodes(show: PodcastShow, limit: Int): List<PodcastEpisode> =
         rssFeed(show)?.episodes?.take(limit).orEmpty()
-}
-
-private val appleMutex = Mutex()
-private var lastApple = 0L
-
-private suspend fun appleText(url: String): String? = appleMutex.withLock {
-    val wait = 3000L - (System.currentTimeMillis() - lastApple)
-    if (wait > 0) delay(wait)
-    lastApple = System.currentTimeMillis()
-    getText(url, 4 * 1024 * 1024)
 }

@@ -326,36 +326,53 @@ public sealed partial class PlaylistsView : UserControl
         BatchDeleteButton.IsEnabled = false;
         var deleted = 0;
         var failed = 0;
-        foreach (var item in targets)
+        try
         {
-            try
+            foreach (var item in targets)
             {
-                if (item.IsServer)
+                try
                 {
-                    await _backend.EditServerPlaylistAsync(item.Account, item.ServerId, "delete");
-                    _serverCoverKeys.Remove(item.Account + "|" + item.ServerId);
+                    if (item.IsServer)
+                    {
+                        await _backend.EditServerPlaylistAsync(item.Account, item.ServerId, "delete");
+                        _serverCoverKeys.Remove(item.Account + "|" + item.ServerId);
+                    }
+                    else
+                    {
+                        await _backend.EditPlaylistAsync("delete", item.Name, "");
+                    }
+                    deleted++;
                 }
-                else
+                catch (Exception itemEx)
                 {
-                    await _backend.EditPlaylistAsync("delete", item.Name, "");
+                    AppLogger.Warn("PlaylistsView.BatchDeleteItem", $"Failed deleting playlist '{item.Name}'", itemEx);
+                    failed++;
                 }
-                deleted++;
             }
-            catch
-            {
-                failed++;
-            }
-        }
 
-        SetMultiSelectMode(false);
-        if (serverTargets.Count > 0)
-        {
-            await RefreshServerPlaylistsAsync(force: false, silent: false);
+            SetMultiSelectMode(false);
+            if (serverTargets.Count > 0)
+            {
+                await RefreshServerPlaylistsAsync(force: false, silent: false);
+            }
+            UpdateSubtitle();
+            _ = ShowToastAsync(failed == 0
+                ? (LocalizationService.IsChinese ? $"已删除 {deleted} 个歌单" : $"Deleted {deleted} playlists")
+                : (LocalizationService.IsChinese ? $"已删除 {deleted} 个歌单，{failed} 个失败" : $"Deleted {deleted}, {failed} failed"));
         }
-        UpdateSubtitle();
-        _ = ShowToastAsync(failed == 0
-            ? (LocalizationService.IsChinese ? $"已删除 {deleted} 个歌单" : $"Deleted {deleted} playlists")
-            : (LocalizationService.IsChinese ? $"已删除 {deleted} 个歌单，{failed} 个失败" : $"Deleted {deleted}, {failed} failed"));
+        catch (Exception ex)
+        {
+            AppLogger.Error("PlaylistsView.BatchDelete", "Batch delete failed", ex);
+            _ = ShowToastAsync((LocalizationService.IsChinese ? "批量删除失败：" : "Batch delete failed: ") + ex.Message);
+        }
+        finally
+        {
+            if (BatchDeleteButton is not null)
+            {
+                BatchDeleteButton.IsEnabled = _multiSelectMode && _selectedKeys.Count > 0;
+            }
+            UpdateBatchBar();
+        }
     }
 
     private void BuildFilterBar(List<IGrouping<string, ServerPlaylistDto>> serverGroups)

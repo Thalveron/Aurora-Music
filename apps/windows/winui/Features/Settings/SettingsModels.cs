@@ -55,9 +55,12 @@ public sealed class PlaybackSettingsDto
     public bool GlobalCoverBackground { get; init; } = true;
     public string ActiveAudioEngine { get; init; } = "LIBMPV";
     public IReadOnlyList<LyricSourceDto> LyricSources { get; init; } = Array.Empty<LyricSourceDto>();
+    public IReadOnlyList<CoverSourceDto> CoverSources { get; init; } = Array.Empty<CoverSourceDto>();
+    public IReadOnlyList<RadioSourceDto> RadioSources { get; init; } = Array.Empty<RadioSourceDto>();
     public MpvSettingsDto Mpv { get; init; } = new();
     public IReadOnlyDictionary<string, string> Shortcuts { get; init; } = new Dictionary<string, string>();
     public IReadOnlyDictionary<string, string> DefaultShortcuts { get; init; } = new Dictionary<string, string>();
+    public string Error { get; init; } = "";
 
     public static PlaybackSettingsDto From(JsonElement root) => new()
     {
@@ -109,9 +112,12 @@ public sealed class PlaybackSettingsDto
         GlobalCoverBackground = BoolOrDefault(root, "globalCoverBackground", true),
         ActiveAudioEngine = Text(root, "activeAudioEngine"),
         LyricSources = ReadLyricSources(root),
+        CoverSources = ReadCoverSources(root),
+        RadioSources = ReadRadioSources(root),
         Mpv = MpvSettingsDto.From(root),
         Shortcuts = ReadDictionary(root, "shortcuts"),
         DefaultShortcuts = ReadDictionary(root, "defaultShortcuts"),
+        Error = Text(root, "error"),
     };
 
     public static string NormalizeDownloadQuality(string? raw)
@@ -168,6 +174,51 @@ public sealed class PlaybackSettingsDto
                 Type = Text(element, "type"),
                 Enabled = Bool(element, "enabled"),
                 BuiltIn = Bool(element, "builtIn"),
+                ApiKeyHeader = Text(element, "apiKeyHeader"),
+                HasApiKey = Bool(element, "hasApiKey"),
+            });
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<CoverSourceDto> ReadCoverSources(JsonElement root)
+    {
+        var result = new List<CoverSourceDto>();
+        if (!root.TryGetProperty("coverSources", out var array) || array.ValueKind != JsonValueKind.Array)
+            return result;
+        foreach (var element in array.EnumerateArray())
+        {
+            result.Add(new CoverSourceDto
+            {
+                Id = Text(element, "id"),
+                Name = Text(element, "name"),
+                Url = Text(element, "url"),
+                Type = string.IsNullOrWhiteSpace(Text(element, "type")) ? "GENERIC_JSON" : Text(element, "type"),
+                Enabled = Bool(element, "enabled"),
+                SecondaryUrl = Text(element, "secondaryUrl"),
+                ApiKeyHeader = Text(element, "apiKeyHeader"),
+                HasApiKey = Bool(element, "hasApiKey"),
+            });
+        }
+        return result;
+    }
+
+    private static IReadOnlyList<RadioSourceDto> ReadRadioSources(JsonElement root)
+    {
+        var result = new List<RadioSourceDto>();
+        if (!root.TryGetProperty("radioSources", out var array) || array.ValueKind != JsonValueKind.Array)
+            return result;
+        foreach (var element in array.EnumerateArray())
+        {
+            result.Add(new RadioSourceDto
+            {
+                Id = Text(element, "id"),
+                Name = Text(element, "name"),
+                Url = Text(element, "url"),
+                Type = string.IsNullOrWhiteSpace(Text(element, "type")) ? "RADIO_BROWSER_API" : Text(element, "type"),
+                Enabled = Bool(element, "enabled"),
+                Priority = Int(element, "priority"),
+                StationCount = Int(element, "stationCount"),
             });
         }
         return result;
@@ -250,6 +301,39 @@ public sealed class LyricSourceDto
     public string Type { get; set; } = "LRCLIB";
     public bool Enabled { get; set; } = true;
     public bool BuiltIn { get; set; }
+    public string ApiKeyHeader { get; set; } = "";
+    public bool HasApiKey { get; set; }
+    /// <summary>
+    /// Optional transient API key update: null = keep existing DPAPI key, "" = clear key, non-empty = store new key.
+    /// </summary>
+    public string? ApiKey { get; set; }
+}
+
+public sealed class CoverSourceDto
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Type { get; set; } = "GENERIC_JSON";
+    public bool Enabled { get; set; } = true;
+    public string SecondaryUrl { get; set; } = "";
+    public string ApiKeyHeader { get; set; } = "";
+    public bool HasApiKey { get; set; }
+    /// <summary>
+    /// Optional transient API key update: null = keep existing DPAPI key, "" = clear key, non-empty = store new key.
+    /// </summary>
+    public string? ApiKey { get; set; }
+}
+
+public sealed class RadioSourceDto
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Url { get; set; } = "";
+    public string Type { get; set; } = "RADIO_BROWSER_API";
+    public bool Enabled { get; set; } = true;
+    public int Priority { get; set; }
+    public int StationCount { get; set; }
 }
 
 public sealed class UpdateCheckDto

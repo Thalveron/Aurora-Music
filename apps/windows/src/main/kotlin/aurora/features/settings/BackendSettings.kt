@@ -218,6 +218,82 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                 put("text", text)
             }.toString())
         }
+        "testCoverSource" -> {
+            val req = number(command, "req") ?: 0
+            val id = text(command, "id").orEmpty()
+            val providedApiKey = text(command, "apiKey").orEmpty().trim()
+            val source = runCatching {
+                CoverSource(
+                    id = id,
+                    name = text(command, "name").orEmpty(),
+                    url = text(command, "url").orEmpty(),
+                    type = CoverSourceType.valueOf(text(command, "type") ?: "GENERIC_JSON"),
+                    enabled = true,
+                    secondaryUrl = text(command, "secondaryUrl").orEmpty().trim(),
+                    apiKeyHeader = text(command, "apiKeyHeader").orEmpty().trim(),
+                    hasApiKey = providedApiKey.isNotEmpty() || (id.isNotBlank() && desk.file.restoredExternalApiKey("cover", id) != null),
+                )
+            }.getOrNull()
+            ioScope.launch(Dispatchers.IO) {
+                val resolvedKey = providedApiKey.ifBlank {
+                    if (id.isNotBlank()) desk.file.restoredExternalApiKey("cover", id) else null
+                }
+                val message = if (source == null) tr("封面源参数无效", "Invalid cover source parameters")
+                else OnlineArtwork.testCoverSource(source, apiKey = resolvedKey)
+                send(buildJsonObject {
+                    put("type", "done")
+                    put("req", req)
+                    put("message", message)
+                }.toString())
+            }
+        }
+        "coverSourcesSet" -> {
+            val req = number(command, "req") ?: 0
+            val array = try {
+                command["sources"]?.jsonArray ?: buildJsonArray { }
+            } catch (e: Exception) {
+                DiagLogger.warn("BackendSettings.coverSourcesSet", "Invalid cover sources payload: ${e.message}")
+                buildJsonArray { }
+            }
+            val sources = array.mapNotNull { element ->
+                try {
+                    val obj = element.jsonObject
+                    val id = obj["id"]?.jsonPrimitive?.content.orEmpty().trim()
+                    val rawUrl = obj["url"]?.jsonPrimitive?.content.orEmpty().trim()
+                    if (id.isBlank() || rawUrl.isBlank()) return@mapNotNull null
+                    val normalizedUrl = OnlineArtwork.normalizeCoverSourceUrl(rawUrl)
+                    val secondaryRaw = obj["secondaryUrl"]?.jsonPrimitive?.content.orEmpty().trim()
+                    val secondaryUrl = if (secondaryRaw.isNotEmpty()) {
+                        HttpClients.validatePublicHttpsUrl(secondaryRaw, resolveDns = false).toString().trimEnd('/')
+                    } else ""
+                    val apiKeyHeader = (obj["apiKeyHeader"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty().trim()
+                    val rawApiKey = (obj["apiKey"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content
+                    if (rawApiKey != null) {
+                        desk.file.rememberExternalApiKey("cover", id, rawApiKey.takeIf { it.isNotBlank() })
+                    }
+                    val hasStoredKey = desk.file.restoredExternalApiKey("cover", id) != null
+                    CoverSource(
+                        id = id,
+                        name = obj["name"]?.jsonPrimitive?.content.orEmpty().trim(),
+                        url = normalizedUrl,
+                        type = CoverSourceType.valueOf(obj["type"]?.jsonPrimitive?.content ?: "GENERIC_JSON"),
+                        enabled = obj["enabled"]?.jsonPrimitive?.booleanOrNull ?: true,
+                        secondaryUrl = secondaryUrl,
+                        apiKeyHeader = apiKeyHeader,
+                        hasApiKey = hasStoredKey,
+                    )
+                } catch (e: Exception) {
+                    DiagLogger.warn("BackendSettings.coverSourcesSet", "Rejected invalid cover source: ${e.message}")
+                    null
+                }
+            }
+            val keptIds = sources.mapTo(HashSet()) { it.id }
+            desk.session.coverSources.filterNot { it.id in keptIds }.forEach { removed ->
+                runCatching { desk.file.rememberExternalApiKey("cover", removed.id, null) }
+            }
+            desk.updateSession { it.copy(coverSources = sources) }
+            send(settingsStateJson(req, desk.session))
+        }
         "settingsState" -> send(settingsStateJson(number(command, "req") ?: 0, desk.session))
         "uploadTasks" -> {
             val req = number(command, "req") ?: 0
@@ -329,7 +405,7 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
             val user = text(command, "user").orEmpty().trim()
             val basePath = text(command, "basePath").orEmpty().ifBlank { "/" }
             val providedPassword = text(command, "password").orEmpty()
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 val account = desk.session.accounts.firstOrNull { it.key == accountKey }
                 val password = providedPassword.ifBlank { account?.let { desk.uploadPassword(it) }.orEmpty() }
                 val rawCfg = TransportConfig(
@@ -348,7 +424,7 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                 var routeLabel = ""
                 var endpoint = ""
                 var warning = ""
-                val error = runCatching {
+                val error = try {
                     require(rawCfg.configured) { tr("上传通道参数不完整", "Upload channel configuration is incomplete") }
                     if (providedPassword.isBlank() && password.isNotBlank() && account != null) {
                         require(rawCfg.sameDestination(desk.transportConfig(account))) { "Enter password for the new endpoint" }
@@ -363,7 +439,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                     else openUploadTransport(resolved.effectiveConfig, password, known)
                     val probe = transport.probeWrite(resolved.effectiveConfig.basePath.ifBlank { "/" })
                     require(probe.ok) { probe.reason.ifBlank { tr("上传通道连接测试失败", "Upload channel connection test failed") } }
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
@@ -373,7 +454,7 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                     if (warning.isNotBlank()) put("warning", warning)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-upload-test").apply { isDaemon = true; start() }
+            }
         }
         "uploadFile" -> {
             val req = number(command, "req") ?: 0
@@ -381,10 +462,10 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
             val remoteName = text(command, "remoteName")?.trim().orEmpty()
             val accountKey = text(command, "account").orEmpty()
             val account = desk.session.accounts.firstOrNull { it.key == accountKey }
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 var routeLabel = ""
                 var warning = ""
-                val error = runCatching {
+                val error = try {
                     require(accountKey.isNotBlank() && account != null) { "请先选择有效的目标服务器账号" }
                     require(account.enabled) { "所选服务器账号已停用" }
                     val file = java.nio.file.Path.of(path)
@@ -434,7 +515,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         routeLabel = routeLabel,
                     )
                     desk.uploadManager.start(listOf(upload), listOf(target), ConflictStrategy.RENAME)
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
@@ -442,12 +528,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                     if (warning.isNotBlank()) put("warning", warning)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-upload-submit").apply { isDaemon = true; start() }
+            }
         }
         "serverDetails" -> {
             val req = number(command, "req") ?: 0
             val key = text(command, "key").orEmpty()
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 val account = desk.session.accounts.firstOrNull { it.key == key }
                 if (account == null) {
                     send(buildJsonObject {
@@ -455,7 +541,7 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         put("req", req)
                         put("error", tr("服务器账号不存在", "Server account not found"))
                     }.toString())
-                    return@Thread
+                    return@launch
                 }
                 val api = desk.serverApiFor(key)
                 val safeKey = DiagLogger.redactSource(key)
@@ -531,7 +617,7 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                     put("songCount", songs)
                     put("albumCount", albums)
                 }.toString())
-            }, "aurora-server-details").apply { isDaemon = true; start() }
+            }
         }
         "deviceAuthStart" -> {
             val req = number(command, "req") ?: 0
@@ -597,8 +683,8 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
         "downloadUpdate" -> {
             val req = number(command, "req") ?: 0
             updateDownloadCancelled.set(false)
-            Thread({
-                val result = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val result = try {
                     val asset = UpdateAsset(
                         name = text(command, "name").orEmpty(),
                         platform = UpdatePlatform.WINDOWS,
@@ -607,18 +693,24 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         url = java.net.URI(text(command, "url").orEmpty()),
                         sha256 = text(command, "sha256").orEmpty(),
                     )
-                    Updates.download(
-                        asset = asset,
-                        onProgress = { downloaded, total, route ->
-                            send(buildJsonObject {
-                                put("type", "updateProgress")
-                                put("downloaded", downloaded)
-                                put("total", total)
-                                put("route", route.code)
-                            }.toString())
-                        },
-                        isCancelled = { updateDownloadCancelled.get() },
-                    ).toString()
+                    Result.success(
+                        Updates.download(
+                            asset = asset,
+                            onProgress = { downloaded, total, route ->
+                                send(buildJsonObject {
+                                    put("type", "updateProgress")
+                                    put("downloaded", downloaded)
+                                    put("total", total)
+                                    put("route", route.code)
+                                }.toString())
+                            },
+                            isCancelled = { updateDownloadCancelled.get() },
+                        ).toString(),
+                    )
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    Result.failure(t)
                 }
                 send(buildJsonObject {
                     put("type", "done")
@@ -632,23 +724,29 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         }
                     }
                 }.toString())
-            }, "aurora-download-update").apply { isDaemon = true; start() }
+            }
         }
         "audioDevices" -> {
             val req = number(command, "req") ?: 0
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 val mpv = runCatching { AudioEngines.mpvDevices() }.getOrDefault(emptyList())
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
                     put("mpv", buildJsonArray { mpv.forEach { (id, name) -> add(buildJsonObject { put("id", id); put("name", name) }) } })
                 }.toString())
-            }, "aurora-audio-devices").apply { isDaemon = true; start() }
+            }
         }
         "checkUpdate" -> {
             val req = number(command, "req") ?: 0
-            Thread({
-                val result = runCatching { Updates.check() }
+            ioScope.launch(Dispatchers.IO) {
+                val result = try {
+                    Result.success(Updates.check())
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    Result.failure(t)
+                }
                 val check = result.getOrNull()
                 send(buildJsonObject {
                     put("type", "done")
@@ -693,13 +791,13 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         }
                     }
                 }.toString())
-            }, "aurora-check-update").apply { isDaemon = true; start() }
+            }
         }
         "jellyfinQuickConnectStart" -> {
             val req = number(command, "req") ?: 0
             val address = text(command, "address").orEmpty().trim()
-            Thread({
-                val error = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val error = try {
                     require(address.isNotBlank()) { tr("请先填写服务器地址", "Enter the server address first") }
                     val quick = Jellyfin.quickConnectInitiate(address)
                     val normalizedWebBase = Jellyfin.normalizedBase(address).trimEnd('/')
@@ -710,7 +808,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         put("secret", quick.secret)
                         put("webUrl", "$normalizedWebBase/web")
                     }.toString())
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 if (error != null) {
                     send(buildJsonObject {
                         put("type", "done")
@@ -718,20 +821,30 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         put("error", error)
                     }.toString())
                 }
-            }, "aurora-jellyfin-quick").apply { isDaemon = true; start() }
+            }
         }
         "jellyfinQuickConnectPoll" -> {
             val req = number(command, "req") ?: 0
             val address = text(command, "address").orEmpty().trim()
             val secret = text(command, "secret").orEmpty()
-            Thread({
-                val error = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val error = try {
+                    val tok = Jellyfin.quickConnectToken(address, secret).orEmpty()
+                    val resolvedUser = if (tok.isNotEmpty()) {
+                        runCatching { Jellyfin(address, tok).resolveAuthenticatedUser() }.getOrDefault("")
+                    } else ""
                     send(buildJsonObject {
                         put("type", "done")
                         put("req", req)
-                        put("token", Jellyfin.quickConnectToken(address, secret).orEmpty())
+                        put("token", tok)
+                        if (resolvedUser.isNotEmpty()) put("user", resolvedUser)
                     }.toString())
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 if (error != null) {
                     send(buildJsonObject {
                         put("type", "done")
@@ -739,12 +852,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         put("error", error)
                     }.toString())
                 }
-            }, "aurora-jellyfin-quick-poll").apply { isDaemon = true; start() }
+            }
         }
         "plexAuthStart" -> {
             val req = number(command, "req") ?: 0
-            Thread({
-                val error = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val error = try {
                     val pin = PlexAuth.createPin()
                     val link = PlexAuth.linkUrl(pin.code)
                     send(buildJsonObject {
@@ -754,7 +867,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         put("code", pin.code)
                         put("link", link)
                     }.toString())
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 if (error != null) {
                     send(buildJsonObject {
                         put("type", "done")
@@ -762,13 +880,13 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         put("error", error)
                     }.toString())
                 }
-            }, "aurora-plex-auth").apply { isDaemon = true; start() }
+            }
         }
         "plexAuthPoll" -> {
             val req = number(command, "req") ?: 0
             val id = text(command, "id").orEmpty()
-            Thread({
-                val error = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val error = try {
                     val token = PlexAuth.pinToken(id)
                     if (token.isNullOrBlank()) {
                         send(buildJsonObject {
@@ -789,7 +907,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                             put("serverFound", server != null)
                         }.toString())
                     }
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 if (error != null) {
                     send(buildJsonObject {
                         put("type", "done")
@@ -797,12 +920,12 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                         put("error", error)
                     }.toString())
                 }
-            }, "aurora-plex-poll").apply { isDaemon = true; start() }
+            }
         }
         "detectServerType" -> {
             val req = number(command, "req") ?: 0
             val rawAddress = text(command, "address").orEmpty().trim()
-            Thread({
+            ioScope.launch(Dispatchers.IO) {
                 fun probeBase(base: String): Triple<String, String, String>? {
                     val http = sharedHttpNoRedirect
                     fun get(path: String): Pair<java.net.http.HttpResponse<String>, String>? = runCatching {
@@ -905,7 +1028,7 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                     }
                     if (errMsg != null) put("error", errMsg)
                 }.toString())
-            }, "aurora-detect-server").apply { isDaemon = true; start() }
+            }
         }
         "addServer" -> {
             val req = number(command, "req") ?: 0
@@ -916,63 +1039,112 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
             val label = text(command, "label").orEmpty().trim().take(80)
             val accountUser = text(command, "accountUser").orEmpty().trim()
             val rawPublicAddress = text(command, "publicAddress").orEmpty()
-            Thread({
-                val error = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val error = try {
                     require(address.isNotBlank()) { tr("服务器地址不能为空", "Server address is required") }
                     val publicAddress = publicServer(rawPublicAddress)
+                    val normalizedBase = HttpClients.validateServerBaseUrl(address)
+                    val probeBase = if (ServerEndpointResolver.isCleartextHttpUrl(normalizedBase)) {
+                        val lanOk = ServerEndpointResolver.verifyLanIdentityForProtocol(
+                            protocol = protocol,
+                            lanUrl = normalizedBase,
+                            expectedRemoteServerId = "",
+                            hasPublicFallback = false,
+                        )
+                        if (!lanOk) {
+                            if (publicAddress.isNotEmpty()) {
+                                publicAddress
+                            } else {
+                                error(
+                                    tr(
+                                        "局域网服务器身份校验未通过，已拒绝通过明文 HTTP 发送凭据",
+                                        "LAN server identity check failed; refused to send cleartext credentials",
+                                    ),
+                                )
+                            }
+                        } else {
+                            normalizedBase
+                        }
+                    } else {
+                        normalizedBase
+                    }
                     when (protocol) {
                         "plex" -> {
                             require(password.isNotBlank()) { tr("请输入 Plex Token", "Enter a Plex token") }
-                            val api = Plex(address, password).apply { ping() }
-                            desk.file.rememberLogin(api.base, "plex", password)
+                            val api = Plex(probeBase, password).apply { ping() }
+                            val resolvedPlexUser = api.resolveUserIdentifier()
+                            val remoteId = Plex.fetchMachineIdentifier(probeBase).orEmpty()
+                            val serverId = ServerScopedId.deriveServerId("plex", normalizedBase, resolvedPlexUser)
                             val account = Account(
-                                address = api.base,
-                                user = "plex",
+                                address = normalizedBase,
+                                user = resolvedPlexUser,
                                 label = label.ifBlank { "Plex" },
                                 protocol = "plex",
                                 publicAddress = publicAddress,
+                                serverId = serverId,
+                                remoteServerId = remoteId,
                             )
+                            desk.file.rememberLoginForAccount(account, password)
                             desk.updateSession { s ->
                                 s.copy(accounts = s.accounts.filterNot { it.key == account.key } + account)
                             }
                             desk.save(force = true)
-                            runBlocking { desk.connectAccountsNow(force = true) }
+                            desk.connectAccountsNow(force = true)
                             desk.scanAccount(account.key)
                             desk.refreshServerPlaylists()
                         }
                         "jellyfin", "emby" -> {
                             require(password.isNotBlank()) { tr("请输入密码或 API Key", "Enter a password or API key") }
+                            val userHint = accountUser.ifBlank { user }
                             val api = if (Jellyfin.looksLikeApiKey(password)) {
-                                Jellyfin(address, password).apply { ping() }
+                                Jellyfin(probeBase, password).apply { ping() }
                             } else {
-                                Jellyfin.login(address, accountUser.ifBlank { user }.ifBlank { if (protocol == "emby") "Emby" else "Jellyfin" }, password).apply { ping() }
+                                Jellyfin.login(
+                                    probeBase,
+                                    userHint.ifBlank { if (protocol == "emby") "Emby" else "Jellyfin" },
+                                    password,
+                                ).apply { ping() }
                             }
-                            val savedUser = accountUser.ifBlank { user }.ifBlank { "jellyfin" }
-                            desk.file.rememberLogin(api.base, savedUser, api.token)
+                            val savedUser = api.resolveAuthenticatedUser(userHint)
+                            val remoteId = Jellyfin.fetchPublicServerId(probeBase).orEmpty()
                             val detected = runCatching { api.capabilities().serverType }.getOrDefault(protocol)
                                 .ifBlank { if (protocol == "emby") "Emby" else "Jellyfin" }
+                            val serverId = ServerScopedId.deriveServerId("jellyfin", normalizedBase, savedUser)
                             val account = Account(
-                                address = api.base,
+                                address = normalizedBase,
                                 user = savedUser,
                                 label = label.ifBlank { detected.replaceFirstChar { it.uppercase() } },
                                 protocol = "jellyfin",
                                 publicAddress = publicAddress,
+                                serverId = serverId,
+                                remoteServerId = remoteId,
                             )
+                            desk.file.rememberLoginForAccount(account, api.token)
                             desk.updateSession { s ->
                                 s.copy(accounts = s.accounts.filterNot { it.key == account.key } + account)
                             }
                             desk.save(force = true)
-                            runBlocking { desk.connectAccountsNow(force = true) }
+                            desk.connectAccountsNow(force = true)
                             desk.scanAccount(account.key)
                             desk.refreshServerPlaylists()
                         }
                         else -> {
                             require(user.isNotBlank()) { tr("用户名不能为空", "Username is required") }
-                            val api = (if (password.isBlank()) desk.file.restoredServer(address, user) else null)
-                                ?: Subsonic(address, user, password)
-                            api.ping()
-                            if (password.isNotBlank()) desk.file.rememberLogin(api.base, api.user, password)
+                            val existingAccount = desk.session.accounts.firstOrNull {
+                                it.protocol == "subsonic" && it.address == normalizedBase && it.user == user
+                            }
+                            val effectivePassword = password.ifBlank {
+                                existingAccount?.let { desk.file.restoredSecretForAccount(it) }
+                                    ?: desk.file.restoredPassword(normalizedBase, user)
+                                    ?: ""
+                            }
+                            val api = Subsonic(probeBase, user, effectivePassword).apply { ping() }
                             val detectedType = runCatching { api.capabilities().serverType }.getOrDefault("")
+                            val remoteId = if (detectedType.isNotBlank()) {
+                                "subsonic:${detectedType.trim().lowercase()}"
+                            } else {
+                                ServerEndpointResolver.fetchSubsonicServerIdentityId(probeBase).orEmpty()
+                            }
                             val autoLabel = label.ifBlank {
                                 when {
                                     detectedType.contains("navidrome", ignoreCase = true) -> "Navidrome"
@@ -980,35 +1152,46 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
                                     else -> "Subsonic"
                                 }
                             }
+                            val serverId = ServerScopedId.deriveServerId("subsonic", normalizedBase, api.user)
                             val account = Account(
-                                address = api.base,
+                                address = normalizedBase,
                                 user = api.user,
                                 label = autoLabel,
                                 protocol = "subsonic",
                                 publicAddress = publicAddress,
+                                serverId = serverId,
+                                remoteServerId = remoteId,
                             )
+                            if (effectivePassword.isNotBlank()) {
+                                desk.file.rememberLoginForAccount(account, effectivePassword)
+                            }
                             desk.updateSession { s ->
                                 s.copy(
-                                    server = api.base,
+                                    server = normalizedBase,
                                     user = api.user,
                                     accounts = s.accounts.filterNot { it.key == account.key } + account,
                                 )
                             }
                             desk.save(force = true)
-                            desk.server = api
-                            runBlocking { desk.connectAccountsNow(force = true) }
+                            if (probeBase == normalizedBase) desk.server = api
+                            desk.connectAccountsNow(force = true)
                             desk.scanAccount(account.key)
                             desk.refreshServerPlaylists()
                         }
                     }
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 send(stateJson())
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-add-server").apply { isDaemon = true; start() }
+            }
         }
         "updateServer" -> {
             val req = number(command, "req") ?: 0
@@ -1017,84 +1200,130 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
             val password = text(command, "password").orEmpty()
             val hasPublicAddress = command.containsKey("publicAddress")
             val rawPublicAddress = text(command, "publicAddress").orEmpty()
-            Thread({
-                val error = runCatching {
+            ioScope.launch(Dispatchers.IO) {
+                val error = try {
                     val newPublicAddress = publicServer(rawPublicAddress)
                     val old = desk.session.accounts.firstOrNull { it.key == key }
                         ?: error(tr("服务器账号不存在", "Server account no longer exists"))
                     val address = text(command, "address")?.trim()?.takeIf { it.isNotBlank() } ?: old.address
-                    val user = text(command, "user")?.trim()?.takeIf { it.isNotBlank() } ?: old.user
-                    val saved = when (old.protocol.lowercase()) {
-                        "jellyfin" -> desk.file.restoredSecret(old.address, old.user)
-                            ?: desk.file.restoredSecret(old.address, "jellyfin")
-                        "plex" -> desk.file.restoredSecret(old.address, old.user)
-                        else -> desk.file.restoredPassword(old.address, old.user)
-                    }
+                    val requestedUser = text(command, "user")?.trim().orEmpty()
+                    val user = requestedUser.ifBlank { old.user }
+                    val saved = desk.file.restoredSecretForAccount(old)
                     fun normAddr(raw: String): String =
                         runCatching { Jellyfin.normalizedBase(raw) }.getOrDefault(raw.trim().trimEnd('/'))
-                    val changingAddress = !normAddr(address).equals(normAddr(old.address), ignoreCase = true) || user != old.user
+                    val normalizedAddress = HttpClients.validateServerBaseUrl(address)
+                    val addressChanged = !normalizedAddress.equals(normAddr(old.address), ignoreCase = true)
+                    val changingAddress = addressChanged || (requestedUser.isNotBlank() && requestedUser != old.user)
+                    val effectivePublicAddress = if (hasPublicAddress) newPublicAddress else old.publicAddress
                     val changingBackup = hasPublicAddress && newPublicAddress.isNotEmpty() &&
                         !normAddr(newPublicAddress).equals(normAddr(old.publicAddress), ignoreCase = true)
                     require((!changingAddress && !changingBackup) || password.isNotBlank()) {
                         tr("修改地址或用户名时请输入密码", "Enter the password to change the address or username")
                     }
-                    val nextUser = when (old.protocol.lowercase()) {
-                        "jellyfin" -> user.ifBlank { old.user }.ifBlank { "jellyfin" }
-                        "plex" -> "plex"
-                        else -> user
-                    }
-                    val newBase = when (old.protocol.lowercase()) {
-                        "jellyfin" -> {
-                            val credential = password.ifBlank { saved ?: error(tr("没有保存 API Key", "No saved API key")) }
-                            val api = if (password.isNotBlank() && !Jellyfin.looksLikeApiKey(password)) {
-                                Jellyfin.login(address, nextUser, password)
+
+                    // SEC-05: Always execute H1 LAN identity verification before sending credentials over cleartext HTTP.
+                    val expectedLanId = if (addressChanged) "" else old.remoteServerId
+                    var probeBase = normalizedAddress
+                    if (ServerEndpointResolver.isCleartextHttpUrl(normalizedAddress)) {
+                        val lanOk = ServerEndpointResolver.verifyLanIdentityForProtocol(
+                            protocol = old.protocol,
+                            lanUrl = normalizedAddress,
+                            expectedRemoteServerId = expectedLanId,
+                            hasPublicFallback = effectivePublicAddress.isNotEmpty() && expectedLanId.isEmpty(),
+                        )
+                        if (!lanOk) {
+                            if (effectivePublicAddress.isNotEmpty()) {
+                                probeBase = effectivePublicAddress
                             } else {
-                                Jellyfin(address, credential)
+                                error(
+                                    tr(
+                                        "局域网服务器身份校验未通过，已拒绝通过明文 HTTP 发送凭据",
+                                        "LAN server identity check failed; refused to send cleartext credentials",
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    val (nextUser, secretToPersist, updatedRemoteId) = when (old.protocol.lowercase()) {
+                        "jellyfin", "emby" -> {
+                            val credential = password.ifBlank { saved ?: error(tr("没有保存 API Key", "No saved API key")) }
+                            val userHint = requestedUser.ifBlank {
+                                old.user.takeUnless { it.equals("jellyfin", ignoreCase = true) || it.equals("emby", ignoreCase = true) }.orEmpty()
+                            }
+                            val api = if (password.isNotBlank() && !Jellyfin.looksLikeApiKey(password)) {
+                                Jellyfin.login(probeBase, userHint.ifBlank { user }, password)
+                            } else {
+                                Jellyfin(probeBase, credential)
                             }.apply { ping() }
-                            desk.file.rememberLogin(api.base, nextUser, api.token)
-                            api.base
+                            val resolvedUser = api.resolveAuthenticatedUser(userHint)
+                            val rid = Jellyfin.fetchPublicServerId(probeBase).orEmpty().ifBlank { old.remoteServerId }
+                            Triple(resolvedUser, api.token, rid)
                         }
                         "plex" -> {
                             val token = password.ifBlank { saved ?: error(tr("没有保存 Token", "No saved token")) }
-                            val api = Plex(address, token).apply { ping() }
-                            desk.file.rememberLogin(api.base, "plex", token)
-                            api.base
+                            val api = Plex(probeBase, token).apply { ping() }
+                            val resolvedUser = if (password.isNotBlank() || old.user.equals("plex", ignoreCase = true) || old.user.isBlank()) {
+                                api.resolveUserIdentifier()
+                            } else {
+                                old.user
+                            }
+                            val rid = Plex.fetchMachineIdentifier(probeBase).orEmpty().ifBlank { old.remoteServerId }
+                            Triple(resolvedUser, token, rid)
                         }
                         else -> {
                             val secret = password.ifBlank { saved ?: error(tr("没有保存密码", "No saved password")) }
-                            val api = Subsonic(address, user, secret).apply { ping() }
-                            desk.file.rememberLogin(api.base, api.user, secret)
-                            api.base
+                            val api = Subsonic(probeBase, user, secret).apply { ping() }
+                            val detectedType = runCatching { api.capabilities().serverType }.getOrDefault("")
+                            val rid = if (detectedType.isNotBlank()) {
+                                "subsonic:${detectedType.trim().lowercase()}"
+                            } else {
+                                ServerEndpointResolver.fetchSubsonicServerIdentityId(probeBase).orEmpty().ifBlank { old.remoteServerId }
+                            }
+                            Triple(api.user, secret, rid)
                         }
                     }
+
+                    val updatedServerId = ServerScopedId.deriveServerId(old.protocol, normalizedAddress, nextUser)
                     val updated = Account(
-                        address = newBase,
+                        address = normalizedAddress,
                         user = nextUser,
                         label = label,
                         enabled = old.enabled,
                         protocol = old.protocol,
-                        publicAddress = if (hasPublicAddress) newPublicAddress else old.publicAddress,
+                        publicAddress = effectivePublicAddress,
+                        serverId = updatedServerId,
+                        remoteServerId = updatedRemoteId,
                     )
-                    if (old.key != updated.key) {
+                    desk.file.rememberLoginForAccount(updated, secretToPersist)
+                    if (old.effectiveServerId != updated.effectiveServerId || old.key != updated.key) {
+                        if (old.effectiveServerId != updated.effectiveServerId) {
+                            desk.file.rememberLoginForAccount(old, null)
+                        }
                         desk.file.rememberLogin(old.address, old.user, null)
                     }
                     desk.updateSession { s ->
                         s.copy(accounts = s.accounts.map { if (it.key == key) updated else it })
                     }
                     desk.save(force = true)
-                    runBlocking { desk.connectAccountsNow(force = true) }
+                    desk.connectAccountsNow(force = true)
                     if (updated.enabled) {
                         desk.scanAccount(updated.key)
                         desk.refreshServerPlaylists()
                     }
-                }.exceptionOrNull()?.localizedMessage
+                    null
+                } catch (c: kotlinx.coroutines.CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    e.localizedMessage ?: e.javaClass.simpleName
+                }
                 send(stateJson())
                 send(buildJsonObject {
                     put("type", "done")
                     put("req", req)
                     if (error != null) put("error", error)
                 }.toString())
-            }, "aurora-update-server").apply { isDaemon = true; start() }
+            }
         }
         "renameServer" -> {
             val key = text(command, "key").orEmpty()
@@ -1120,16 +1349,17 @@ internal fun BackendContext.handleSettingsCommand(cmd: String?, command: JsonObj
             send(stateJson())
         }
         "reconnectServer" -> {
-            Thread({
-                runBlocking { desk.connectAccountsNow(force = true) }
+            ioScope.launch(Dispatchers.IO) {
+                desk.connectAccountsNow(force = true)
                 send(stateJson())
-            }, "aurora-reconnect-server").apply { isDaemon = true; start() }
+            }
         }
         "removeServer" -> {
             val key = text(command, "key").orEmpty()
             val removed = desk.session.accounts.firstOrNull { it.key == key }
             if (removed != null) {
                 try {
+                    desk.file.rememberLoginForAccount(removed, null)
                     desk.file.rememberLogin(removed.address, removed.user, null)
                 } catch (e: Exception) {
                     DiagLogger.warn("BackendSettings.removeServer", "Failed clearing login credential", e)

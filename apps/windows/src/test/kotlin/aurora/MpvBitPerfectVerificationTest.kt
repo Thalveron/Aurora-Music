@@ -128,7 +128,7 @@ class MpvBitPerfectVerificationTest {
         val out = File.createTempFile("aurora-bp-", ".wav")
         val engine = MpvAudioEngine(
             MpvConfig(outputMode = "exclusive", sampleRate = rate, audioFormat = format, buffer = "low"),
-            silent = false, dllOverride = dllDir, aoOverride = "pcm", pcmFile = out,
+            silent = true, dllOverride = dllDir, aoOverride = "pcm", pcmFile = out,
         )
         val params = MpvAudioEngine(
             MpvConfig(outputMode = "exclusive", sampleRate = rate, audioFormat = format, buffer = "low"),
@@ -149,12 +149,13 @@ class MpvBitPerfectVerificationTest {
             }
             println("BP EFFECTIVE: $effective")
             assertTrue(effective?.outputRate != null, "libmpv did not expose audio-out-params")
+            params.close()
 
             engine.play(source.absolutePath)
             val deadline = System.currentTimeMillis() + 20_000
             while (engine.state != PlaybackState.ENDED && System.currentTimeMillis() < deadline) Thread.sleep(20)
             assertEquals(PlaybackState.ENDED, engine.state)
-            Thread.sleep(120)
+            engine.close()
             assertTrue(out.isFile && out.length() > 44, "PCM output missing")
             val captured = wavData(out.readBytes())
             return captured to effective!!
